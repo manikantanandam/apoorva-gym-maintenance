@@ -1,0 +1,31 @@
+title: Gym Maintenance
+description: Gym management app for small gyms: members, partial payments and dues, staff roles, personal training and machine upkeep. Swift + SwiftUI via Skip.
+url: https://manikantanandam.github.io
+baseurl: /apoorva-gym-maintenance
+
+markdown: kramdown
+kramdown:
+  input: GFM
+  hard_wrap: false
+
+plugins:
+  - jekyll-optional-front-matter
+  - jekyll-readme-index
+  - jekyll-relative-links
+  - jekyll-titles-from-headings
+  - jekyll-default-layout
+
+relative_links:
+  enabled: true
+  collections: false
+
+titles_from_headings:
+  enabled: true
+  strip_title: false
+  collections: false
+
+defaults:
+  - scope:
+      path: ""
+    values:
+      layout: default

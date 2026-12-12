@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en" data-base="{{ site.baseurl }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% if page.url != '/' and page.title %}{{ page.title | strip_html }} · {% endif %}{{ site.title }}</title>
+  <meta name="description" content="{{ site.description }}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="{{ '/assets/style.css' | relative_url }}">
+</head>
+<body data-path="{{ page.url }}"{% if page.url == '/' %} class="is-home"{% endif %}>
+  {% assign in_decisions = false %}{% assign in_firebase = false %}{% assign in_designs = false %}
+  {% if page.url contains '/docs/decisions' %}{% assign in_decisions = true %}{% endif %}
+  {% if page.url contains '08-firestore' %}{% assign in_firebase = true %}{% endif %}
+  {% if page.url contains '/designs' %}{% assign in_designs = true %}{% endif %}
+  <div class="progress" id="progress"></div>
+  <header class="top">
+    <a class="brand" href="{{ '/' | relative_url }}"><span class="logo">G</span>Gym</a>
+    <button class="menu" aria-label="Toggle navigation" onclick="document.body.classList.toggle('nav-open')">☰</button>
+    <nav class="links">
+      <a href="{{ '/docs/' | relative_url }}"{% if page.url contains '/docs/' and in_decisions == false and in_firebase == false %} class="active"{% endif %}>Docs</a>
+      <a href="{{ '/docs/08-firestore-and-rules.html' | relative_url }}"{% if in_firebase %} class="active"{% endif %}>Firebase schema</a>
+      <a href="{{ '/docs/decisions/' | relative_url }}"{% if in_decisions %} class="active"{% endif %}>Decisions</a>
+      <button class="search-btn" id="search-open" type="button">Search <kbd>⌘K</kbd></button>
+      <button class="theme-btn" id="theme-toggle" type="button" aria-label="Toggle theme">◐</button>
+      <a class="gh" href="https://github.com/manikantanandam/apoorva-gym-maintenance">GitHub ↗</a>
+    </nav>
+  </header>
+
+  <div class="shell">
+    <main class="content" id="content">
+      {{ content }}
+      {% if page.url == '/docs/decisions/' %}
+        <h2>All decisions</h2>
+        <ul class="decision-list">
+          {% assign entries = site.pages | where_exp: "p", "p.path contains 'docs/decisions/'" | sort: "path" %}
+          {% for p in entries %}{% unless p.name == 'README.md' %}
+            <li><a href="{{ p.url | relative_url }}">{{ p.title | strip_html }}</a></li>
+          {% endunless %}{% endfor %}
+        </ul>
+      {% endif %}
+      <div id="pager"></div>
+    </main>
+    <aside class="toc" id="toc" aria-label="On this page"></aside>
+  </div>
+
+  <div class="palette" id="palette" hidden>
+    <div class="palette-box">
+      <input id="palette-input" type="search" placeholder="Search docs, decisions, requirements…" autocomplete="off">
+      <ul id="palette-results"></ul>
+      <div class="palette-foot"><kbd>↑</kbd><kbd>↓</kbd> navigate <kbd>↵</kbd> open <kbd>esc</kbd> close</div>
+    </div>
+  </div>
+  <div class="lightbox" id="lightbox" hidden><img alt=""><div class="lb-cap"></div></div>
+
+  <script src="{{ '/assets/enhance.js' | relative_url }}" defer></script>
+  <script type="module">
+    import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.esm.min.mjs";
+    const dark = () => document.documentElement.dataset.theme === "dark" ||
+      (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.querySelectorAll("code.language-mermaid, .language-mermaid pre code").forEach((code) => {
+      const host = code.closest("div.language-mermaid") || code.closest("pre");
+      const el = document.createElement("pre");
+      el.className = "mermaid";
+      el.textContent = code.textContent;
+      host.replaceWith(el);
+    });
+    mermaid.initialize({ startOnLoad: false, theme: dark() ? "dark" : "default" });
+    await mermaid.run({ querySelector: "pre.mermaid" });
+    document.querySelectorAll("pre.mermaid").forEach((m) => m.classList.add("rendered"));
+  </script>
+</body>
+</html>

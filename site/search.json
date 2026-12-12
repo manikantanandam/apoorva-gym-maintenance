@@ -1,0 +1,6 @@
+---
+layout: null
+---
+[
+{% assign pgs = site.pages | where_exp: "p", "p.path contains 'docs/'" | where_exp: "p", "p.name contains '.md'" %}{% for p in pgs %}{"title":{{ p.title | strip_html | jsonify }},"url":{{ p.url | relative_url | jsonify }},"path":{{ p.path | jsonify }},"text":{{ p.content | strip_html | strip_newlines | truncate: 6000 | jsonify }}}{% unless forloop.last %},{% endunless %}
+{% endfor %}]
