@@ -26,6 +26,20 @@ flowchart TD
 - A composition root wires the dependencies, with no singletons.
 - DAOs and services sit behind protocols, so the repository layer can be tested.
 
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| `app/` | The Skip Fuse app shell made by `skip init` (module `GymMaintenance`, bundle ID `com.gymmaintenance.app`, a placeholder). It holds the `Darwin/` Xcode project and the `Android/` Gradle project. |
+| `libraries/Gym*` | Independent SwiftPM packages, one per layer above, each with its own tests. |
+| `docs/`, `site/` | These docs and the GitHub Pages site. |
+
+Only the Members slice exists so far: `Member` (GymModels), `MemberLocalStorage` over SQLite (GymStorage), `MemberRepository` (GymRepository), `MembersView` and `AddMemberView` (GymModules), wired in `GymAppCore/Containers/AppContainer.swift`. Until organization onboarding exists, every record uses the placeholder org id `local`.
+
+## Testing
+
+Packages that depend on Skip can't run with plain `swift test`, because it fails with duplicate-library link errors. Run them with `xcodebuild test` on an iOS simulator, as Apoorva's CI does.
+
 ## Sync
 
 - Reads and writes hit SQLite first, so the app works offline.

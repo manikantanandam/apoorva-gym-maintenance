@@ -17,7 +17,7 @@ let package = Package(
             // SkipSQLPlus bundles SQLite (Android has no platform SQLite C library); the only SQL product to link.
             .product(name: "SkipSQLPlus", package: "skip-sql"),
         ]),
-        .testTarget(name: "GymStorageTests", dependencies: ["GymStorage"]),
+        .testTarget(name: "GymStorageTests", dependencies: ["GymStorage", .product(name: "GymModels", package: "GymModels")]),
     ],
     swiftLanguageModes: [.v6]
 )

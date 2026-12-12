@@ -6,6 +6,7 @@ let package = Package(
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [.library(name: "GymModules", targets: ["GymModules"])],
     dependencies: [
+        .package(path: "../GymModels"),
         .package(path: "../GymRepository"),
         .package(path: "../GymFeatureFlags"),
         .package(url: "https://github.com/manikantanandam/ManiLogger.git", exact: "1.2.1"),
@@ -15,6 +16,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "GymModules", dependencies: [
+            .product(name: "GymModels", package: "GymModels"),
             .product(name: "GymRepository", package: "GymRepository"),
             .product(name: "GymFeatureFlags", package: "GymFeatureFlags"),
             .product(name: "ManiLogger", package: "ManiLogger"),

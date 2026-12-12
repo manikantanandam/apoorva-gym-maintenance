@@ -1,0 +1,67 @@
+import Foundation
+import SkipFuse
+import Observation
+import GymModels
+import GymRepository
+import ManiLogger
+
+private let logger = AppLogger(category: .ui)
+
+@MainActor
+@Observable
+public final class MembersViewModel {
+    public private(set) var members: [Member] = []
+    public private(set) var isLoading = false
+    public var errorMessage: String?
+    public var searchText = ""
+
+    private let repository: any MemberRepositoryProtocol
+
+    public init(repository: any MemberRepositoryProtocol) {
+        self.repository = repository
+    }
+
+    /// Members matching the search text by name or phone.
+    public var filteredMembers: [Member] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !query.isEmpty else { return members }
+        return members.filter { $0.name.lowercased().contains(query) || $0.phone.contains(query) }
+    }
+
+    public func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            members = try await repository.members()
+        } catch {
+            logger.error("Loading members failed: \(error.localizedDescription)")
+            errorMessage = "Could not load members."
+        }
+    }
+
+    /// Returns true when the member was saved, so the caller can dismiss its form.
+    public func addMember(name: String, phone: String, notes: String) async -> Bool {
+        do {
+            try await repository.addMember(name: name, phone: phone, notes: notes)
+            await load()
+            return true
+        } catch MemberError.nameRequired {
+            errorMessage = "Enter the member's name."
+            return false
+        } catch {
+            logger.error("Adding member failed: \(error.localizedDescription)")
+            errorMessage = "Could not save the member."
+            return false
+        }
+    }
+
+    public func deleteMember(id: String) async {
+        do {
+            try await repository.deleteMember(id: id)
+            await load()
+        } catch {
+            logger.error("Deleting member failed: \(error.localizedDescription)")
+            errorMessage = "Could not delete the member."
+        }
+    }
+}
