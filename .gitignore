@@ -3,3 +3,7 @@ GoogleService-Info.plist
 google-services.json
 .build/
 _site/
+
+# Per-package SwiftPM output
+libraries/*/.build/
+libraries/*/.swiftpm/
