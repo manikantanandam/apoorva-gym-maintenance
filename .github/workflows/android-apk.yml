@@ -1,0 +1,189 @@
+name: Android APK
+
+# Every push to main builds a release APK (debug-signed) with Skip and
+# publishes it as a rolling GitHub pre-release tagged android-<sha7>.
+on:
+  push:
+    branches: [ "main" ]
+    paths-ignore:
+      - "docs/**"
+      - "designs/**"
+      - "**/*.md"
+  # Pull requests build the APK too (no publish) so Android-only compile errors, which the iOS CI can't see,
+  # are caught before merge. A release build holds a macOS runner for ~1 h; a newer push cancels the older run.
+  pull_request:
+    branches: [ "main" ]
+    paths-ignore:
+      - "docs/**"
+      - "designs/**"
+      - "**/*.md"
+  workflow_dispatch:
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Build APK
+    runs-on: macos-15
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Xcode Version
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle # ~/.gradle caches and wrappers, keyed on the Gradle files
+
+      # Restored before `skip android sdk install`, which then has little to download.
+      # Bump the v1 suffix to force a fresh SDK.
+      - name: Cache Android SDK
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Android/sdk
+          key: android-sdk-${{ runner.os }}-v1
+
+      # Only the resolved package sources, not build output, so debug (PR) and release (main) builds
+      # share one entry and no stale skipstone/Gradle state is reused (#253).
+      - name: Cache SwiftPM sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            app/.build/checkouts
+            app/.build/repositories
+          key: swiftpm-${{ runner.os }}-v1-${{ hashFiles('app/Package.resolved', 'libraries/**/Package.resolved') }}
+          restore-keys: swiftpm-${{ runner.os }}-v1-
+
+      # Build output (compiled SwiftPM products + generated skipstone/Gradle project) for incremental `skip export`.
+      # Separate entries per config: PRs build debug, main/manual build release (#253). A fresh entry per commit,
+      # seeded from the latest one via restore-keys; bump v1 to discard a suspect cache.
+      - name: Cache build output
+        uses: actions/cache@v4
+        with:
+          path: app/.build
+          key: skip-build-${{ runner.os }}-v1-${{ github.event_name == 'pull_request' && 'debug' || 'release' }}-${{ hashFiles('app/Package.resolved', 'libraries/**/Package.resolved') }}-${{ github.sha }}
+          restore-keys: |
+            skip-build-${{ runner.os }}-v1-${{ github.event_name == 'pull_request' && 'debug' || 'release' }}-${{ hashFiles('app/Package.resolved', 'libraries/**/Package.resolved') }}-
+            skip-build-${{ runner.os }}-v1-${{ github.event_name == 'pull_request' && 'debug' || 'release' }}-
+
+      - name: Install Skip and Android SDK
+        run: |
+          brew install skiptools/skip/skip
+          skip android sdk install
+
+      # Gym has its own Firebase project (not Apoorva's). Skipped until the secret exists;
+      # once Firebase is wired in, an APK without google-services.json crashes at launch.
+      - name: Write Android Firebase config
+        env:
+          GOOGLE_SERVICE_JSON_B64: ${{ secrets.GOOGLE_SERVICE_JSON_B64 }}
+        run: |
+          if [ -z "$GOOGLE_SERVICE_JSON_B64" ]; then
+            echo "::warning::GOOGLE_SERVICE_JSON_B64 not set; building without google-services.json"
+            exit 0
+          fi
+          echo "$GOOGLE_SERVICE_JSON_B64" | base64 --decode > app/Android/app/google-services.json
+
+      - name: Enable Android and set build number
+        run: |
+          # CI-only edit of the runner copy; drops any SKIP_NO_ANDROID opt-out so Android is built.
+          sed -i '' '/^SKIP_NO_ANDROID/d' app/Skip.env
+          sed -i '' "s/^CURRENT_PROJECT_VERSION = .*/CURRENT_PROJECT_VERSION = ${GITHUB_RUN_NUMBER}/" app/Skip.env
+
+      # The release build falls back to the debug signing config, which expects this keystore;
+      # a fresh runner doesn't have one (Android Studio normally creates it).
+      - name: Create debug keystore
+        run: |
+          mkdir -p ~/.android
+          [ -f ~/.android/debug.keystore ] || keytool -genkeypair -v -keystore ~/.android/debug.keystore \
+            -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      # Pull requests build debug (no R8, line-table debug info) to catch Android compile errors faster;
+      # pushes to main and manual runs build the full release APK.
+      - name: Build APK
+        working-directory: app
+        env:
+          BUILD_ARGS: ${{ github.event_name == 'pull_request' && '--debug --debug-info line-tables' || '--release' }}
+        run: skip export -v --android --no-ios $BUILD_ARGS --arch aarch64 -d "$RUNNER_TEMP/export"
+
+      # TEMPORARY: diagnose the SkipFirebaseCore static/dynamic linking error.
+      - name: Dump export diagnostics
+        if: failure()
+        run: |
+          echo "::group::Generated Android Package.swift"
+          cat app/.build/plugins/outputs/app/GymMaintenance/destination/skipstone/GymMaintenance/src/main/swift/Package.swift || true
+          echo "::endgroup::"
+          echo "::group::skip export log"
+          tail -n 300 /tmp/skip-export-*.txt || true
+          echo "::endgroup::"
+
+      - name: Rename APK
+        id: apk
+        run: |
+          VERSION=$(sed -n 's/^MARKETING_VERSION = //p' app/Skip.env)
+          SHA7=${GITHUB_SHA::7}
+          SRC=$(find "$RUNNER_TEMP/export" -name '*.apk' | head -1)
+          [ -n "$SRC" ] || { echo "::error::No APK produced"; exit 1; }
+          OUT="gym-maintenance-${VERSION}-${GITHUB_RUN_NUMBER}-${SHA7}.apk"
+          cp "$SRC" "$OUT"
+          echo "file=$OUT" >> "$GITHUB_OUTPUT"
+          echo "tag=android-$SHA7" >> "$GITHUB_OUTPUT"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.file }}
+          path: ${{ steps.apk.outputs.file }}
+
+      - name: Publish GitHub pre-release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.apk.outputs.tag }}" "${{ steps.apk.outputs.file }}" \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "Android ${{ steps.apk.outputs.tag }}" \
+            --notes "Debug-signed release APK for commit $GITHUB_SHA"
+
+      - name: Prune old Android pre-releases (keep 10)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --limit 100 --json tagName,createdAt \
+            --jq '[.[] | select(.tagName | startswith("android-"))] | sort_by(.createdAt) | reverse | .[10:] | .[].tagName' |
+            while read -r tag; do gh release delete "$tag" --cleanup-tag --yes; done
+
+      # Same pattern as ai-stock-market: plain Bot API sendMessage, skipped if secrets aren't set,
+      # allowed to fail so a Telegram hiccup never turns a real build failure into something else.
+      - name: Notify Telegram
+        if: always() && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "Telegram secrets not set; skipping"
+            exit 0
+          fi
+          SHA7=${GITHUB_SHA::7}
+          if [ "${{ job.status }}" = "success" ]; then
+            MSG="✅ Gym Maintenance Android build succeeded (commit ${SHA7})
+            APK: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${{ steps.apk.outputs.tag }}"
+          else
+            MSG="❌ Gym Maintenance Android build failed (commit ${SHA7})
+            Run: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          fi
+          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode chat_id="${TELEGRAM_CHAT_ID}" \
+            --data-urlencode text="$MSG"

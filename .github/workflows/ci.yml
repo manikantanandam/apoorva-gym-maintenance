@@ -1,0 +1,210 @@
+name: CI
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+# A newer push to the same PR cancels the older run; main runs are never cancelled
+# so every commit keeps its coverage baseline.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Fast gate: module detection, tests  only run once lint passes.
+  # Keep the SwiftLint version in step with `brew install swiftlint` (scripts/install-tools.sh).
+  lint:
+    name: SwiftLint
+    runs-on: ubuntu-latest
+    container: ghcr.io/realm/swiftlint:0.65.1
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Run SwiftLint
+        run: swiftlint lint --strict --config .swiftlint.yml
+
+  detect-modules:
+    name: Detect Testable Modules
+    needs: lint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # Delete stale bot comments
+    outputs:
+      modules: ${{ steps.set-modules.outputs.modules }}
+    steps:
+      - name: Remove Stale Coverage Comments
+        if: github.event_name == 'pull_request'
+        continue-on-error: true # Fork PRs get a read-only token; stale comments are harmless
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The previous run was superseded or finished; its numbers describe an older commit.
+          # Fresh comments are posted when this run's coverage job complete.
+          gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" --paginate \
+            --jq '.[] | select((.user.login == "github-actions[bot]" and (.body | startswith("## 📊 Code Coverage (all modules)")))) | .id' |
+            while read -r id; do
+              gh api -X DELETE "repos/${{ github.repository }}/issues/comments/$id"
+            done
+
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # Needed to diff against the base commit
+
+      - name: Find Affected Modules with Tests
+        id: set-modules
+        run: |
+          # Pushes to main test everything (keeps the coverage baseline complete);
+          # PRs test only changed modules plus their dependents.
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+            HEAD="${{ github.event.pull_request.head.sha }}"
+          else
+            BASE=""
+            HEAD="${{ github.sha }}"
+          fi
+          JSON=$(scripts/changed-modules.sh "$BASE" "$HEAD")
+          echo "Affected modules: $JSON"
+          echo "modules=$JSON" >> $GITHUB_OUTPUT
+
+  build-and-test:
+    name: Test ${{ matrix.module }}
+    needs: detect-modules
+    if: needs.detect-modules.outputs.modules != '[]'
+    runs-on: macos-15 # Uses Apple Silicon M1/M2 runners with latest Xcode pre-installed
+    strategy:
+          fail-fast: false # Prevents one module's failure from cancelling the others
+          matrix:
+            module: ${{ fromJson(needs.detect-modules.outputs.modules) }}
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # Shallow clones must be disabled
+
+      - name: Set up Xcode Version
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
+
+      # Caches only the cloned SwiftPM sources (e.g. firebase-ios-sdk), never DerivedData/build output,
+      # so stale compiled state cannot mask failures or skew coverage.
+      - name: Cache SwiftPM Package Sources
+        id: spm-cache
+        uses: actions/cache@v4
+        with:
+          path: .spm-cache
+          key: spm-${{ runner.os }}-${{ matrix.module }}-${{ hashFiles('libraries/**/Package.swift', 'libraries/**/Package.resolved') }}
+          restore-keys: |
+            spm-${{ runner.os }}-${{ matrix.module }}-
+
+      - name: Run Tests and Generate Coverage for All Modules
+        env:
+          SKIP_ACTION: none
+        run: |
+          # Force CoreSimulator to initialize and cache available devices to prevent random missing simulator errors
+          xcrun simctl list devices available > /dev/null
+
+          echo "Running tests for ${{ matrix.module }}..."
+          
+          # Run xcodebuild for the specific module
+          (
+            cd libraries/${{ matrix.module }}
+            xcodebuild test \
+              -scheme "${{ matrix.module }}" \
+              -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
+              -skipPackagePluginValidation \
+              -skipMacroValidation \
+              -clonedSourcePackagesDirPath "$GITHUB_WORKSPACE/.spm-cache" \
+              -enableCodeCoverage YES \
+              -resultBundlePath "TestResults.xcresult"
+          )
+
+
+      - name: Extract Module Coverage Summary
+        run: |
+          mkdir -p coverage-summary
+          # Sum line coverage over the module's own targets (skip test bundles)
+          xcrun xccov view --report --json "libraries/${{ matrix.module }}/TestResults.xcresult" \
+            | jq --arg m "${{ matrix.module }}" '
+                [.targets[] | select((.name | startswith($m)) and (.name | test("Tests") | not))] as $t
+                | {module: $m,
+                   covered: ([$t[].coveredLines] | add // 0),
+                   executable: ([$t[].executableLines] | add // 0)}' \
+            > "coverage-summary/${{ matrix.module }}.json"
+
+      - name: Upload Coverage Summary
+        uses: actions/upload-artifact@v4
+        with:
+          name: summary-${{ matrix.module }}
+          path: coverage-summary/*.json
+
+  coverage-report:
+    name: Post Coverage Summary
+    needs: build-and-test
+    if: needs.build-and-test.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write # Comment on the PR
+      contents: write      # Comment on a commit (pushes to main)
+      actions: read        # Download the baseline artifact from the last main run
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Download This Run's Summaries
+        uses: actions/download-artifact@v4
+        with:
+          path: current-coverage
+          pattern: summary-*
+          merge-multiple: true
+
+      - name: Download Baseline From Last Main Run
+        if: github.event_name == 'pull_request'
+        continue-on-error: true # No baseline yet is fine; the table just lists tested modules
+        run: |
+          RUN_ID=$(gh run list --repo "${{ github.repository }}" --workflow ci.yml --branch main \
+            --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          [ -n "$RUN_ID" ] && gh run download "$RUN_ID" --repo "${{ github.repository }}" \
+            --name coverage-baseline --dir baseline-coverage
+
+      - name: Build Coverage Table
+        env:
+          # On PRs github.sha is the temporary merge commit; show the branch head instead.
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          scripts/coverage-summary.sh current-coverage baseline-coverage > coverage-comment.md
+          cat coverage-comment.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save Baseline (main only)
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-baseline
+          path: merged-coverage/*.json
+
+      - name: Post Pull Request Comment
+        if: github.event_name == 'pull_request'
+        run: |
+          # Update the previous bot comment if present so the PR keeps a single, current table
+          MARKER='## 📊 Code Coverage (all modules)'
+          PR=${{ github.event.pull_request.number }}
+          ID=$(gh api "repos/${{ github.repository }}/issues/$PR/comments" --paginate \
+            --jq "[.[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$MARKER\")))] | last | .id // empty")
+          if [ -n "$ID" ]; then
+            gh api -X PATCH "repos/${{ github.repository }}/issues/comments/$ID" -F body=@coverage-comment.md
+          else
+            gh pr comment "$PR" --repo "${{ github.repository }}" --body-file coverage-comment.md
+          fi
+
+      - name: Post Commit Comment (main)
+        if: github.event_name == 'push'
+        run: |
+          gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" -F body=@coverage-comment.md
