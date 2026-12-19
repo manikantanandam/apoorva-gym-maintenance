@@ -33,10 +33,7 @@ public final class UserService: UserServiceProtocol {
             "email": account.email ?? "",
             "role": role.rawValue,
             "status": "active",
-            "assignedGyms": [],
             "assignedGymIds": [],
-            "createdAt": Date(),
-            "updatedAt": Date(),
             "updatedTimestamp": Date().timeIntervalSince1970,
             "isDeleted": false
         ]

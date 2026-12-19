@@ -11,7 +11,7 @@ Entities and fields are in `docs/07-data-model.md`. Gym and user management deli
 ## Collection layout (same shape as Apoorva)
 
 ```
-users/{uid}                          -> AppUser: name, email, role, assignedGyms[], assignedGymIds[], selectedGym, gymMembership
+users/{uid}                          -> AppUser: name, email, role, assignedGymIds[], selectedGym, gymMembership
 gyms/{gymId}                -> Gym
 invites/{gymId}_{email}              -> MemberInvite (top-level; the invitee doesn't know the gym yet)
 gyms/{gymId}/roles/{roleId}
@@ -31,14 +31,14 @@ gyms/{gymId}/settings/gym
 - Tenancy is by path. Documents under `gyms/{gymId}` don't repeat an `gymId` field, as in Apoorva.
 - Staff are not a subcollection. As in Apoorva, they are `users` whose `assignedGymIds` contains the gym, and their per-gym role is in `gymMembership`.
 - To avoid confusion, call gym customers `members` in Firestore and call staff "staff" in the UI and code. Apoorva's own docs warn about the same name clash.
-- The selected gym is `users/{uid}.selectedGym.gymId`, and `assignedGyms` limits what can sync. This also allows one login to work at several gyms.
+- The selected gym is `users/{uid}.selectedGym.gymId`, and `assignedGymIds` limits what can sync. This also allows one login to work at several gyms.
 
 ## Onboarding flow (same as Apoorva)
 
-1. A user signs up with email, verifies it and registers a gym. The app creates `gyms/{gymId}` and writes `assignedGyms`, `selectedGym` and an owner `gymMembership` on their `users/{uid}` doc.
+1. A user signs up with email, verifies it and registers a gym. The app creates `gyms/{gymId}` and writes `assignedGymIds`, `selectedGym` and an owner `gymMembership` on their `users/{uid}` doc.
 2. The owner invites staff by email with a role. The app writes `invites/{gymId}_{email}` with status `pending`.
 3. The staff member creates their own account with that email. The invite is matched by verified email.
-4. Accepting writes `assignedGyms`, `assignedGymIds` and `gymMembership` on the staff member's `users` doc, and the invite becomes `accepted`.
+4. Accepting writes `assignedGymIds` and `gymMembership` on the staff member's `users` doc, and the invite becomes `accepted`.
 5. The owner can change a role or deactivate staff. Deactivation removes the gym from `assignedGymIds` or marks the membership inactive, so rules deny access.
 
 ## Security rules plan

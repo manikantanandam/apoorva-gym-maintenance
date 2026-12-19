@@ -8,7 +8,7 @@
 
 ## Gyms and users
 
-Mirrors Apoorva: a user's `users/{uid}` document holds `assignedGyms`, `selectedGym` and `gymMembership`. Staff join through an email invite at `invites/{gymId}_{email}`, matched by verified email. See [Firestore layout and rules](08-firestore-and-rules.md).
+Mirrors Apoorva: a user's `users/{uid}` document holds `assignedGymIds`, `selectedGym` and `gymMembership`. Staff join through an email invite at `invites/{gymId}_{email}`, matched by verified email. See [Firestore layout and rules](08-firestore-and-rules.md).
 
 ## Roles and permissions
 

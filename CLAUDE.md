@@ -27,7 +27,7 @@ MVP features:
 
 - Swift and SwiftUI, built with Skip for iOS and Android, as in Apoorva.
 - Offline-first like Apoorva: local SQLite via `skip-sql` is the source of truth and syncs to Firestore, so every staff phone sees the same gym data.
-- Gym and user management mirror Apoorva: `users/{uid}` with `assignedGyms`/`selectedGym`, `gyms/{gymId}` path tenancy, and email invites at `invites/{gymId}_{email}`. See `docs/08-firestore-and-rules.md`.
+- Gym and user management mirror Apoorva: `users/{uid}` with `assignedGymIds`/`selectedGym`, `gyms/{gymId}` path tenancy, and email invites at `invites/{gymId}_{email}`. See `docs/08-firestore-and-rules.md`.
 - Staff and roles are in scope. Staff log in with their own accounts (Firebase Auth); there is no PIN switching on a shared device. Owners configure per-role permissions. See `docs/07-data-model.md`.
 - Firebase is used from the start for Auth, feature flags (Remote Config), Analytics and crash reporting. Firestore sync is in v1 (decided). Security rules must enforce each role's permissions per gym, not just the UI. Everything is scoped by `gymId`. Follow the pattern of Apoorva's `ApoorvaFeatureFlags` and `ApoorvaServices/Observability`, but write gym-specific copies.
 - Uses its own new Firebase project, separate from Apoorva's. Do not reuse Apoorva's `GoogleService-Info.plist` or `google-services.json`.
