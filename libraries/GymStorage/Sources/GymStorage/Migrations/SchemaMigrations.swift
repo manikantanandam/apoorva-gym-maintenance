@@ -51,6 +51,14 @@ enum SchemaMigrations {
         // v7: payments.
         { context in
             try context.createTableIfNotExists(Payment.self)
+        },
+        // v8: the month a payment is for. Fresh installs already have it from v7.
+        { context in
+            let table = Payment.table.name
+            let existing = try context.selectAll(sql: "SELECT name FROM pragma_table_info('\(table)') WHERE name = 'forMonth'")
+            if existing.isEmpty {
+                try context.exec(sql: "ALTER TABLE \"\(table)\" ADD COLUMN forMonth TEXT")
+            }
         }
     ] }
 

@@ -13,12 +13,15 @@ public struct NewPayment: Sendable {
     public var paidOn: Double
     public var mode: PaymentMode
     public var note: String?
+    /// First month of the cycle this payment is for, or nil for an advance.
+    public var forMonth: String?
 
-    public init(amount: Int, paidOn: Double = Date().timeIntervalSince1970, mode: PaymentMode = .cash, note: String? = nil) {
+    public init(amount: Int, paidOn: Double = Date().timeIntervalSince1970, mode: PaymentMode = .cash, note: String? = nil, forMonth: String? = nil) {
         self.amount = amount
         self.paidOn = paidOn
         self.mode = mode
         self.note = note
+        self.forMonth = forMonth
     }
 }
 
@@ -34,6 +37,8 @@ public protocol PaymentRepositoryProtocol: Sendable {
     func payments(memberId: String) async throws -> [Payment]
     @discardableResult
     func addPayment(memberId: String, _ details: NewPayment) async throws -> Payment
+    /// Saves several payments together, e.g. one money transfer split across the months it pays for.
+    func addPayments(memberId: String, _ details: [NewPayment]) async throws
     /// Soft delete: payments are never edited. Fix a mistake by deleting it and adding a new one.
     func deletePayment(id: String) async throws
     func dues(memberId: String) async throws -> MemberDues
@@ -80,10 +85,16 @@ public final class PaymentRepository: PaymentRepositoryProtocol {
             amount: details.amount,
             paidOn: details.paidOn,
             mode: details.mode,
-            note: (trimmedNote?.isEmpty ?? true) ? nil : trimmedNote
+            note: (trimmedNote?.isEmpty ?? true) ? nil : trimmedNote,
+            forMonth: details.forMonth
         )
         try await storage.savePayment(payment)
         return payment
+    }
+
+    public func addPayments(memberId: String, _ details: [NewPayment]) async throws {
+        guard !details.isEmpty, details.allSatisfy({ $0.amount > 0 }) else { throw PaymentError.invalidAmount }
+        for item in details { _ = try await addPayment(memberId: memberId, item) }
     }
 
     public func deletePayment(id: String) async throws {

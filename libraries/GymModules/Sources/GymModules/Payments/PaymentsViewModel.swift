@@ -83,6 +83,22 @@ public final class PaymentsViewModel {
         }
     }
 
+    /// Saves one payment per month the owner ticked. Returns true when all were saved.
+    func addPayments(memberId: String, _ details: [NewPayment]) async -> Bool {
+        do {
+            try await repository.addPayments(memberId: memberId, details)
+            await load()
+            return true
+        } catch PaymentError.invalidAmount {
+            errorMessage = "Enter an amount above zero."
+            return false
+        } catch {
+            logger.error("Adding payments failed: \(error.localizedDescription)")
+            errorMessage = "Could not save the payment."
+            return false
+        }
+    }
+
     func deletePayment(id: String) async {
         do {
             try await repository.deletePayment(id: id)

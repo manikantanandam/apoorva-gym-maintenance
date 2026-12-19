@@ -66,7 +66,6 @@ struct MemberDetailView: View {
                     RecordPaymentView(
                         viewModel: viewModel.payments,
                         memberId: member.id,
-                        suggestedAmount: max(dues?.balance ?? 0, 0),
                         onClose: { showingPayment = false }
                     )
                 }

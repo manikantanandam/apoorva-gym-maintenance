@@ -11,6 +11,7 @@ struct PaymentHistoryView: View {
 
     @State var dues: MemberDues?
     @State var payments: [Payment] = []
+    @State var pending: [PendingCycle] = []
     @State var showingPayment = false
 
     var body: some View {
@@ -41,7 +42,6 @@ struct PaymentHistoryView: View {
             RecordPaymentView(
                 viewModel: viewModel,
                 memberId: member.id,
-                suggestedAmount: max(dues?.balance ?? 0, 0),
                 onClose: { showingPayment = false }
             )
         }
@@ -58,7 +58,7 @@ struct PaymentHistoryView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(viewModel.formatted(payment.amount)) · \(payment.mode.title)")
                         .foregroundStyle(theme.base.text)
-                    Text(Self.dateText(payment.paidOn))
+                    Text(dateLine(payment))
                         .font(.footnote)
                         .foregroundStyle(theme.base.textSecondary)
                     if let note = payment.note {
@@ -77,9 +77,17 @@ struct PaymentHistoryView: View {
         }
     }
 
+    /// "19 Dec 2026 · for Dec 2026", or just the date for a payment not tied to a month.
+    private func dateLine(_ payment: Payment) -> String {
+        guard let month = payment.forMonth else { return Self.dateText(payment.paidOn) }
+        let label = DueReminder.label(PendingCycle(startMonth: month, months: 1, charged: 0, paid: 0))
+        return "\(Self.dateText(payment.paidOn)) · for \(label)"
+    }
+
     private func reload() async {
         dues = await viewModel.dues(memberId: member.id)
         payments = await viewModel.payments(memberId: member.id)
+        pending = await viewModel.pendingMonths(memberId: member.id)
     }
 
     private func summaryRow(_ title: String, _ value: String) -> some View {

@@ -79,3 +79,39 @@ private func member(cycle: BillingCycle = .monthly, total: Int = 1000) -> Member
     #expect(pending[0].balance == 600)
     #expect(pending[1].balance == 1000)
 }
+
+@Test func partialPaymentsTaggedToAMonthBuildUpThatMonth() {
+    let m = member()
+    let first = Payment(gymId: "g", memberId: m.id, amount: 400, forMonth: "2026-02")
+    let second = Payment(gymId: "g", memberId: m.id, amount: 300, forMonth: "2026-02")
+    let months = DuesCalculator.monthly(member: m, history: [], payments: [first, second], year: 2026, now: epoch(month: 3))
+    #expect(months[0].status == .unpaid)
+    #expect(months[1].status == .partial)
+    #expect(months[1].paid == 700)
+    #expect(months[2].status == .unpaid)
+}
+
+@Test func taggedPaymentBeyondItsMonthOverflowsToTheOldestUnpaid() {
+    let m = member()
+    let payment = Payment(gymId: "g", memberId: m.id, amount: 1500, forMonth: "2026-02")
+    let months = DuesCalculator.monthly(member: m, history: [], payments: [payment], year: 2026, now: epoch(month: 3))
+    #expect(months[1].status == .paid)
+    #expect(months[0].paid == 500)
+    #expect(months[0].status == .partial)
+}
+
+@Test func splitterFillsTickedMonthsOldestFirst() {
+    let jan = PendingCycle(startMonth: "2026-01", months: 1, charged: 1000, paid: 400)
+    let feb = PendingCycle(startMonth: "2026-02", months: 1, charged: 1000, paid: 0)
+    let parts = PaymentSplitter.split(amount: 1200, across: [feb, jan])
+    #expect(parts.count == 2)
+    #expect(parts[0].month == "2026-01" && parts[0].amount == 600)
+    #expect(parts[1].month == "2026-02" && parts[1].amount == 600)
+}
+
+@Test func splitterKeepsAPartialPaymentOnOneMonth() {
+    let jan = PendingCycle(startMonth: "2026-01", months: 1, charged: 1000, paid: 0)
+    let parts = PaymentSplitter.split(amount: 300, across: [jan])
+    #expect(parts.count == 1 && parts[0].amount == 300)
+    #expect(PaymentSplitter.split(amount: 300, across: [])[0].month == nil)
+}
