@@ -35,6 +35,8 @@ public struct MemberDueRow: Identifiable, Hashable, Sendable {
 public protocol PaymentRepositoryProtocol: Sendable {
     /// One member's payments, newest first.
     func payments(memberId: String) async throws -> [Payment]
+    /// Every payment of the gym, newest first. Feeds the revenue report.
+    func allPayments() async throws -> [Payment]
     @discardableResult
     func addPayment(memberId: String, _ details: NewPayment) async throws -> Payment
     /// Saves several payments together, e.g. one money transfer split across the months it pays for.
@@ -71,6 +73,10 @@ public final class PaymentRepository: PaymentRepositoryProtocol {
 
     public func payments(memberId: String) async throws -> [Payment] {
         try await storage.getPayments(memberId: memberId)
+    }
+
+    public func allPayments() async throws -> [Payment] {
+        try await storage.getPayments(gymId: gymId)
     }
 
     public func addPayment(memberId: String, _ details: NewPayment) async throws -> Payment {

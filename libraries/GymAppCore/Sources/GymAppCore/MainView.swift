@@ -41,12 +41,25 @@ struct SignedInView: View {
                 .tabItem { Label("Home", systemImage: "house") }
             dues(setup)
                 .tabItem { Label("Dues", systemImage: "indianrupeesign.circle") }
+            reports(setup)
+                .tabItem { Label("Reports", systemImage: "chart.bar") }
             ProfileView(account: account, onSignOut: { container.sessionViewModel.signOut() },
                         gymSetup: setup,
                         makeDeveloperViewModel: { container.makeDeveloperSettingsViewModel() })
                 .tabItem { Label("Profile", systemImage: "person.crop.circle") }
         }
         .task(id: account.uid) { await setup.load(for: account) }
+    }
+
+    /// The Reports tab needs a gym, so it stays empty until Home has one.
+    @ViewBuilder
+    private func reports(_ setup: GymSetupViewModel) -> some View {
+        if case .ready(let gymIds) = setup.state {
+            let members = container.membersViewModel(gymId: gymIds[0], currency: setup.currency, gymName: setup.gym?.name ?? "")
+            ReportsView(viewModel: members.reports)
+        } else {
+            Text("Create or join a gym to see reports.").foregroundStyle(.secondary)
+        }
     }
 
     /// The Dues tab needs a gym, so it stays empty until Home has one.

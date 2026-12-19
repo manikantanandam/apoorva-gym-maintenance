@@ -19,6 +19,7 @@ public final class MembersViewModel {
         didSet {
             plans.currency = currency
             payments.currency = currency
+            reports.currency = currency
         }
     }
 
@@ -28,13 +29,16 @@ public final class MembersViewModel {
     public var gymName = ""
     /// Payments and dues, shown on the member detail screen and the Dues tab.
     public let payments: PaymentsViewModel
+    /// Revenue and dues summaries for the Reports tab.
+    public let reports: ReportsViewModel
 
     private let repository: any MemberRepositoryProtocol
 
-    public init(repository: any MemberRepositoryProtocol, plans: PlansViewModel, payments: PaymentsViewModel) {
+    public init(repository: any MemberRepositoryProtocol, plans: PlansViewModel, payments: PaymentsViewModel, reports: ReportsViewModel) {
         self.repository = repository
         self.plans = plans
         self.payments = payments
+        self.reports = reports
     }
 
     /// Members matching the search text by name or phone.

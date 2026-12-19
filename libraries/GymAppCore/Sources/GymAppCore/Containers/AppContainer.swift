@@ -46,14 +46,16 @@ public final class AppContainer {
             gymId: gymId,
             sync: memberSync
         )
-        let paymentsViewModel = PaymentsViewModel(repository: PaymentRepository(
+        let paymentRepository = PaymentRepository(
             storage: PaymentLocalStorage(database: database),
             memberStorage: MemberLocalStorage(database: database),
             historyStorage: MemberPlanHistoryLocalStorage(database: database),
             gymId: gymId
-        ))
+        )
+        let paymentsViewModel = PaymentsViewModel(repository: paymentRepository)
+        let reportsViewModel = ReportsViewModel(repository: paymentRepository)
         let plansViewModel = PlansViewModel(repository: MembershipPlanRepository(storage: planStorage, gymId: gymId))
-        let viewModel = MembersViewModel(repository: repository, plans: plansViewModel, payments: paymentsViewModel)
+        let viewModel = MembersViewModel(repository: repository, plans: plansViewModel, payments: paymentsViewModel, reports: reportsViewModel)
         viewModel.currency = currency
         viewModel.gymName = gymName
         membersViewModels[gymId] = viewModel
