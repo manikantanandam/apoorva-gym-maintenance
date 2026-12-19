@@ -1,5 +1,6 @@
 import SwiftUI
 import GymModules
+import ManiSwiftUIComponents
 
 /// The app's root view. Tabs for the other modules are added as they are built.
 public struct MainView: View {
@@ -9,5 +10,6 @@ public struct MainView: View {
 
     public var body: some View {
         MembersView(viewModel: container.membersViewModel)
+            .maniTheme(.apoorvaInk)
     }
 }
