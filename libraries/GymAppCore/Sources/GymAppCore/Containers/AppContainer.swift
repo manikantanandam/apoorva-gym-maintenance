@@ -27,12 +27,14 @@ public final class AppContainer {
         }
     }()
 
+    private lazy var memberSync: any MemberSyncing = FirebaseBootstrap.isConfigured ? MemberSyncService() : NoOpMemberSync()
+
     private var membersViewModels: [String: MembersViewModel] = [:]
 
     /// One view model per gym, so switching tabs keeps the loaded list.
     public func membersViewModel(gymId: String) -> MembersViewModel {
         if let existing = membersViewModels[gymId] { return existing }
-        let repository = MemberRepository(storage: MemberLocalStorage(database: database), gymId: gymId)
+        let repository = MemberRepository(storage: MemberLocalStorage(database: database), gymId: gymId, sync: memberSync)
         let viewModel = MembersViewModel(repository: repository)
         membersViewModels[gymId] = viewModel
         return viewModel
@@ -52,6 +54,16 @@ public final class AppContainer {
     public lazy var gymSetupViewModel = GymSetupViewModel(gymService: gymService)
     public lazy var sessionViewModel = SessionViewModel(authService: authService)
     public lazy var loginViewModel = LoginViewModel(authService: authService, userService: userService)
+
+    public func makeDeveloperSettingsViewModel() -> DeveloperSettingsViewModel {
+        DeveloperSettingsViewModel(
+            authService: authService,
+            clearLocalDatabase: { [database] in
+                do { try await database.clearAllLocalData() } catch { logger.error("Clearing local data failed: \(error.localizedDescription)") }
+            },
+            terminateApp: { exit(0) }
+        )
+    }
 
     public init() {
         FirebaseBootstrap.configureIfAvailable()

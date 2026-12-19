@@ -11,6 +11,8 @@ public enum FirebaseEnvironment: String, Sendable {
 
     public var other: FirebaseEnvironment { self == .debug ? .production : .debug }
 
+    public var firebaseProjectId: String { self == .debug ? "gym-maintenance-debug" : "gym-maintenance-prod" }
+
     private static let selectedKey = "firebaseEnvironment"
     private static let activeKey = "firebaseEnvironmentActive"
 
@@ -19,6 +21,15 @@ public enum FirebaseEnvironment: String, Sendable {
         .debug
         #else
         .production
+        #endif
+    }
+
+    /// Developer settings exist only in debug builds, so a release build never offers them.
+    public static var showsDeveloperTools: Bool {
+        #if DEBUG
+        true
+        #else
+        false
         #endif
     }
 

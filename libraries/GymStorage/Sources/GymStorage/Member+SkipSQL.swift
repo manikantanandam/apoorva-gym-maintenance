@@ -5,7 +5,7 @@ extension Member: @retroactive SQLCodable {
 
     public static var table: SQLTable {
         SQLTable(name: "Member", columns: [
-            idCol, gymIdCol, nameCol, phoneCol, joinedOnCol, notesCol, statusCol, createdAtCol, updatedAtCol, deletedAtCol
+            idCol, gymIdCol, nameCol, phoneCol, joinedOnCol, notesCol, billingCycleCol, cardioFeeCol, strengthFeeCol, personalFeeCol, statusCol, createdAtCol, updatedAtCol, deletedAtCol
         ])
     }
 
@@ -17,6 +17,12 @@ extension Member: @retroactive SQLCodable {
             phone: Self.phoneCol.textValue(in: row) ?? "",
             joinedOn: Self.joinedOnCol.realValue(in: row) ?? 0,
             notes: Self.notesCol.textValue(in: row),
+            billingCycle: BillingCycle(rawValue: Self.billingCycleCol.textValue(in: row) ?? "") ?? .monthly,
+            fee: MemberFee(
+                cardio: Int(Self.cardioFeeCol.longValue(in: row) ?? 0),
+                strength: Int(Self.strengthFeeCol.longValue(in: row) ?? 0),
+                personal: Int(Self.personalFeeCol.longValue(in: row) ?? 0)
+            ),
             status: MemberStatus(rawValue: Self.statusCol.textValue(in: row) ?? "") ?? .active,
             createdAt: Self.createdAtCol.realValue(in: row) ?? 0,
             updatedAt: Self.updatedAtCol.realValue(in: row) ?? 0,
@@ -31,6 +37,10 @@ extension Member: @retroactive SQLCodable {
         row[Self.phoneCol] = SQLValue(phone)
         row[Self.joinedOnCol] = SQLValue(joinedOn)
         row[Self.notesCol] = notes.map { SQLValue($0) } ?? .null
+        row[Self.billingCycleCol] = SQLValue(billingCycle.rawValue)
+        row[Self.cardioFeeCol] = SQLValue(Int64(fee.cardio))
+        row[Self.strengthFeeCol] = SQLValue(Int64(fee.strength))
+        row[Self.personalFeeCol] = SQLValue(Int64(fee.personal))
         row[Self.statusCol] = SQLValue(status.rawValue)
         row[Self.createdAtCol] = SQLValue(createdAt)
         row[Self.updatedAtCol] = SQLValue(updatedAt)
@@ -43,6 +53,10 @@ extension Member: @retroactive SQLCodable {
     public static let phoneCol = SQLColumn(name: "phone", type: .text)
     public static let joinedOnCol = SQLColumn(name: "joinedOn", type: .real)
     public static let notesCol = SQLColumn(name: "notes", type: .text)
+    public static let billingCycleCol = SQLColumn(name: "billingCycle", type: .text)
+    public static let cardioFeeCol = SQLColumn(name: "cardioFee", type: .long)
+    public static let strengthFeeCol = SQLColumn(name: "strengthFee", type: .long)
+    public static let personalFeeCol = SQLColumn(name: "personalFee", type: .long)
     public static let statusCol = SQLColumn(name: "status", type: .text)
     public static let createdAtCol = SQLColumn(name: "createdAt", type: .real)
     public static let updatedAtCol = SQLColumn(name: "updatedAt", type: .real)

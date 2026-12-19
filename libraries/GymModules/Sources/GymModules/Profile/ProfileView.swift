@@ -3,20 +3,19 @@ import GymModels
 import GymServices
 import ManiSwiftUIComponents
 
-/// Account details, the Firebase environment switch (debug iOS builds only) and sign out.
+/// Account details, sign out and, in debug builds, the Developer screen.
 public struct ProfileView: View {
     @Environment(\.maniTheme) var theme
     let account: AuthAccount
     let onSignOut: () -> Void
-    @State var selected = FirebaseEnvironment.selected
+    let makeDeveloperViewModel: () -> DeveloperSettingsViewModel
+    @State var viewModel: DeveloperSettingsViewModel?
 
-    public init(account: AuthAccount, onSignOut: @escaping () -> Void) {
+    public init(account: AuthAccount, onSignOut: @escaping () -> Void,
+                makeDeveloperViewModel: @escaping () -> DeveloperSettingsViewModel) {
         self.account = account
         self.onSignOut = onSignOut
-    }
-
-    private var restartNeeded: Bool {
-        selected != FirebaseEnvironment.active
+        self.makeDeveloperViewModel = makeDeveloperViewModel
     }
 
     public var body: some View {
@@ -26,14 +25,8 @@ public struct ProfileView: View {
                 VStack(alignment: .leading, spacing: ManiSpacing.md) {
                     row("Email", account.email ?? "")
                     row("Environment", FirebaseEnvironment.active.title)
-                    if FirebaseEnvironment.canSwitch {
-                        ManiButton("Switch to \(selected.other.title)") {
-                            FirebaseEnvironment.select(selected.other)
-                            selected = FirebaseEnvironment.selected
-                        }
-                        if restartNeeded {
-                            ManiNote("Saved. Fully close and reopen the app to use the \(selected.title) project.")
-                        }
+                    if FirebaseEnvironment.showsDeveloperTools {
+                        ManiButton("Developer settings") { viewModel = makeDeveloperViewModel() }
                     }
                     Button("Sign out", action: onSignOut)
                         .font(.subheadline.weight(.semibold))
@@ -44,6 +37,11 @@ public struct ProfileView: View {
             }
         }
         .background(theme.base.background.ignoresSafeArea())
+        .sheet(isPresented: Binding(get: { viewModel != nil }, set: { if !$0 { viewModel = nil } })) {
+            if let viewModel {
+                DeveloperSettingsView(viewModel: viewModel, onClose: { self.viewModel = nil })
+            }
+        }
     }
 
     private func row(_ title: String, _ value: String) -> some View {

@@ -5,7 +5,47 @@ public enum MemberStatus: String, Codable, Sendable, CaseIterable {
     case inactive
 }
 
-/// A gym member (the gym's customer). Dates are epoch seconds.
+public enum BillingCycle: String, Codable, Sendable, CaseIterable {
+    case monthly
+    case quarterly
+    case halfYearly
+    case yearly
+
+    public var title: String {
+        switch self {
+        case .monthly: "Monthly"
+        case .quarterly: "Quarterly"
+        case .halfYearly: "Half-yearly"
+        case .yearly: "Yearly"
+        }
+    }
+
+    public var months: Int {
+        switch self {
+        case .monthly: 1
+        case .quarterly: 3
+        case .halfYearly: 6
+        case .yearly: 12
+        }
+    }
+}
+
+/// What a member is charged each billing cycle, split by what they use. Integer paise.
+public struct MemberFee: Codable, Hashable, Sendable {
+    public var cardio: Int
+    public var strength: Int
+    public var personal: Int
+
+    public init(cardio: Int = 0, strength: Int = 0, personal: Int = 0) {
+        self.cardio = cardio
+        self.strength = strength
+        self.personal = personal
+    }
+
+    public var total: Int { cardio + strength + personal }
+}
+
+/// A gym member (the gym's customer). Dates are epoch seconds (UTC). Money is integer paise.
 public struct Member: Identifiable, Codable, Hashable, Sendable {
     public var id: String
     public var gymId: String
@@ -13,6 +53,8 @@ public struct Member: Identifiable, Codable, Hashable, Sendable {
     public var phone: String
     public var joinedOn: Double
     public var notes: String?
+    public var billingCycle: BillingCycle
+    public var fee: MemberFee
     public var status: MemberStatus
     public var createdAt: Double
     public var updatedAt: Double
@@ -25,6 +67,8 @@ public struct Member: Identifiable, Codable, Hashable, Sendable {
         phone: String = "",
         joinedOn: Double = Date().timeIntervalSince1970,
         notes: String? = nil,
+        billingCycle: BillingCycle = .monthly,
+        fee: MemberFee = MemberFee(),
         status: MemberStatus = .active,
         createdAt: Double = Date().timeIntervalSince1970,
         updatedAt: Double = Date().timeIntervalSince1970,
@@ -36,6 +80,8 @@ public struct Member: Identifiable, Codable, Hashable, Sendable {
         self.phone = phone
         self.joinedOn = joinedOn
         self.notes = notes
+        self.billingCycle = billingCycle
+        self.fee = fee
         self.status = status
         self.createdAt = createdAt
         self.updatedAt = updatedAt

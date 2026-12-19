@@ -8,6 +8,27 @@ enum SchemaMigrations {
         // v1: baseline.
         { context in
             try context.createTableIfNotExists(Member.self)
+        },
+        // v2: `orgId` became `gymId`. Fresh installs already have `gymId` from v1, so only rename an old column.
+        { context in
+            let table = Member.table.name
+            let old = try context.selectAll(sql: "SELECT name FROM pragma_table_info('\(table)') WHERE name = 'orgId'")
+            if !old.isEmpty {
+                try context.exec(sql: "ALTER TABLE \"\(table)\" RENAME COLUMN orgId TO gymId")
+            }
+        },
+        // v3: billing cycle and the cardio / strength / personal fee split. Fresh installs already have them from v1.
+        { context in
+            let table = Member.table.name
+            let added: [(String, String)] = [
+                ("billingCycle", "TEXT"), ("cardioFee", "INTEGER"), ("strengthFee", "INTEGER"), ("personalFee", "INTEGER")
+            ]
+            for (name, type) in added {
+                let existing = try context.selectAll(sql: "SELECT name FROM pragma_table_info('\(table)') WHERE name = '\(name)'")
+                if existing.isEmpty {
+                    try context.exec(sql: "ALTER TABLE \"\(table)\" ADD COLUMN \(name) \(type)")
+                }
+            }
         }
     ] }
 

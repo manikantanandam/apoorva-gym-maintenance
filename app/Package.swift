@@ -15,6 +15,7 @@ let package = Package(
         .package(path: "../libraries/GymAppCore")
     ],
     targets: [
+        
         .target(name: "GymMaintenance", dependencies: [
             .product(name: "SkipFuseUI", package: "skip-fuse-ui"),
             .product(name: "GymAppCore", package: "GymAppCore")

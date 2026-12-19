@@ -40,13 +40,16 @@ public final class MembersViewModel {
     }
 
     /// Returns true when the member was saved, so the caller can dismiss its form.
-    public func addMember(name: String, phone: String, notes: String) async -> Bool {
+    func addMember(_ details: NewMember) async -> Bool {
         do {
-            try await repository.addMember(name: name, phone: phone, notes: notes)
+            try await repository.addMember(details)
             await load()
             return true
         } catch MemberError.nameRequired {
             errorMessage = "Enter the member's name."
+            return false
+        } catch MemberError.invalidFee {
+            errorMessage = "Fees can't be negative."
             return false
         } catch {
             logger.error("Adding member failed: \(error.localizedDescription)")

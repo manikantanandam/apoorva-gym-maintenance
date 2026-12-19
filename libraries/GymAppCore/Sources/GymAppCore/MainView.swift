@@ -39,7 +39,8 @@ struct SignedInView: View {
         TabView {
             home(setup)
                 .tabItem { Label("Home", systemImage: "house") }
-            ProfileView(account: account, onSignOut: { container.sessionViewModel.signOut() })
+            ProfileView(account: account, onSignOut: { container.sessionViewModel.signOut() },
+                        makeDeveloperViewModel: { container.makeDeveloperSettingsViewModel() })
                 .tabItem { Label("Profile", systemImage: "person.crop.circle") }
         }
         .task(id: account.uid) { await setup.load(for: account) }
