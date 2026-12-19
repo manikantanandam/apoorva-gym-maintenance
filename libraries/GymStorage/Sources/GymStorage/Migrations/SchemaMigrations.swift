@@ -34,9 +34,22 @@ enum SchemaMigrations {
         { context in
             let table = Member.table.name
             try context.exec(sql: "UPDATE \"\(table)\" SET cardioFee = cardioFee / 100, strengthFee = strengthFee / 100, personalFee = personalFee / 100")
+        },
+        // v5: fee plans and the per-month plan history.
+        { context in
+            try context.createTableIfNotExists(MembershipPlan.self)
+            try context.createTableIfNotExists(MemberPlanHistory.self)
+        },
+        // v6: the member's current plan. Fresh installs already have it from v1.
+        { context in
+            let table = Member.table.name
+            let existing = try context.selectAll(sql: "SELECT name FROM pragma_table_info('\(table)') WHERE name = 'planId'")
+            if existing.isEmpty {
+                try context.exec(sql: "ALTER TABLE \"\(table)\" ADD COLUMN planId TEXT")
+            }
         }
     ] }
 
     /// Every table this app owns, for "clear local data".
-    static let tables: [SQLTable] = [Member.table]
+    static let tables: [SQLTable] = [Member.table, MembershipPlan.table, MemberPlanHistory.table]
 }

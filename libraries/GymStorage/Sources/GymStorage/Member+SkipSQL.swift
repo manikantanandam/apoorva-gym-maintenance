@@ -5,7 +5,7 @@ extension Member: @retroactive SQLCodable {
 
     public static var table: SQLTable {
         SQLTable(name: "Member", columns: [
-            idCol, gymIdCol, nameCol, phoneCol, joinedOnCol, notesCol, billingCycleCol, cardioFeeCol, strengthFeeCol, personalFeeCol, statusCol, createdAtCol, updatedAtCol, deletedAtCol
+            idCol, gymIdCol, nameCol, phoneCol, joinedOnCol, notesCol, billingCycleCol, cardioFeeCol, strengthFeeCol, personalFeeCol, planIdCol, statusCol, createdAtCol, updatedAtCol, deletedAtCol
         ])
     }
 
@@ -23,6 +23,7 @@ extension Member: @retroactive SQLCodable {
                 strength: Int(Self.strengthFeeCol.longValue(in: row) ?? 0),
                 personal: Int(Self.personalFeeCol.longValue(in: row) ?? 0)
             ),
+            planId: Self.planIdCol.textValue(in: row),
             status: MemberStatus(rawValue: Self.statusCol.textValue(in: row) ?? "") ?? .active,
             createdAt: Self.createdAtCol.realValue(in: row) ?? 0,
             updatedAt: Self.updatedAtCol.realValue(in: row) ?? 0,
@@ -41,6 +42,7 @@ extension Member: @retroactive SQLCodable {
         row[Self.cardioFeeCol] = SQLValue(Int64(fee.cardio))
         row[Self.strengthFeeCol] = SQLValue(Int64(fee.strength))
         row[Self.personalFeeCol] = SQLValue(Int64(fee.personal))
+        row[Self.planIdCol] = planId.map { SQLValue($0) } ?? .null
         row[Self.statusCol] = SQLValue(status.rawValue)
         row[Self.createdAtCol] = SQLValue(createdAt)
         row[Self.updatedAtCol] = SQLValue(updatedAt)
@@ -57,6 +59,7 @@ extension Member: @retroactive SQLCodable {
     public static let cardioFeeCol = SQLColumn(name: "cardioFee", type: .long)
     public static let strengthFeeCol = SQLColumn(name: "strengthFee", type: .long)
     public static let personalFeeCol = SQLColumn(name: "personalFee", type: .long)
+    public static let planIdCol = SQLColumn(name: "planId", type: .text)
     public static let statusCol = SQLColumn(name: "status", type: .text)
     public static let createdAtCol = SQLColumn(name: "createdAt", type: .real)
     public static let updatedAtCol = SQLColumn(name: "updatedAt", type: .real)

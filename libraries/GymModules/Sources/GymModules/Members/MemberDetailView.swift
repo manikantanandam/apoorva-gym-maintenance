@@ -11,6 +11,7 @@ struct MemberDetailView: View {
 
     @State var showingEdit = false
     @State var showDeleteConfirm = false
+    @State var history: [MemberPlanHistory] = []
 
     var body: some View {
         VStack(spacing: 0) {
@@ -23,11 +24,18 @@ struct MemberDetailView: View {
                         row("Status", member.status == .active ? "Active" : "Inactive")
                         row("Phone", member.phone.isEmpty ? "-" : member.phone)
                         row("Joined", Self.dateText(member.joinedOn))
+                        row("Plan", planTitle(member))
                         row("Billing cycle", member.billingCycle.title)
                         row("Cardio", viewModel.formatted(member.fee.cardio))
                         row("Strength", viewModel.formatted(member.fee.strength))
                         row("Personal training", viewModel.formatted(member.fee.personal))
                         row("Total per cycle", viewModel.formatted(member.fee.total))
+                        if !history.isEmpty {
+                            Text("Plan history").font(.subheadline.weight(.semibold)).foregroundStyle(theme.base.text)
+                            ForEach(history.reversed()) { entry in
+                                row(Self.monthText(entry.month), "\(entry.title) · \(viewModel.formatted(entry.fee.total)) \(entry.billingCycle.title.lowercased())")
+                            }
+                        }
                         if let notes = member.notes { row("Notes", notes) }
                         if let message = viewModel.errorMessage {
                             Text(message).foregroundStyle(theme.base.error)
@@ -44,6 +52,7 @@ struct MemberDetailView: View {
                     }
                     .padding(16)
                 }
+                .task(id: member.updatedAt) { history = await viewModel.planHistory(memberId: member.id) }
                 .sheet(isPresented: $showingEdit) {
                     AddMemberView(viewModel: viewModel, isPresented: $showingEdit, editing: member)
                 }
@@ -62,6 +71,24 @@ struct MemberDetailView: View {
             }
         }
         .background(theme.base.background)
+    }
+
+    /// The current plan's name; "Custom" when the fees were typed by hand.
+    private func planTitle(_ member: Member) -> String {
+        guard let planId = member.planId else { return "Custom" }
+        return viewModel.plans.plans.first { $0.id == planId }?.name ?? "Custom"
+    }
+
+    /// "2026-12" -> "Dec 2026".
+    private static func monthText(_ key: String) -> String {
+        let parser = DateFormatter()
+        parser.dateFormat = "yyyy-MM"
+        parser.timeZone = TimeZone(identifier: "UTC")
+        guard let date = parser.date(from: key) else { return key }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMM yyyy"
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        return formatter.string(from: date)
     }
 
     private func row(_ title: String, _ value: String) -> some View {

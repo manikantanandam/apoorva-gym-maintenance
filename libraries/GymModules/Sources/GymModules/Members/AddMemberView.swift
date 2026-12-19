@@ -18,6 +18,9 @@ struct AddMemberView: View {
     @State var cardio: String
     @State var strength: String
     @State var personal: String
+    @State var planId = ""
+    @State var showingAddPlan = false
+    @State var planIdsBeforeAdd: Set<String> = []
     @State var isSaving = false
 
     init(viewModel: MembersViewModel, isPresented: Binding<Bool>, editing: Member? = nil) {
@@ -32,6 +35,7 @@ struct AddMemberView: View {
         _cardio = State(initialValue: Self.text(editing?.fee.cardio))
         _strength = State(initialValue: Self.text(editing?.fee.strength))
         _personal = State(initialValue: Self.text(editing?.fee.personal))
+        _planId = State(initialValue: editing?.planId ?? "")
     }
 
     private static func text(_ amount: Int?) -> String {
@@ -48,21 +52,48 @@ struct AddMemberView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     ManiInputField(label: "Name", text: $name, placeholder: "Full name", submitKind: .next)
                     ManiInputField(label: "Phone", text: $phone, placeholder: "10-digit number", keyboard: .phone, submitKind: .next)
+                    if !viewModel.plans.activePlans.isEmpty {
+                        Picker("Plan", selection: $planId) {
+                            Text("Custom").tag("")
+                            ForEach(viewModel.plans.activePlans) { plan in
+                                Text(plan.name).tag(plan.id)
+                            }
+                        }
+                        .foregroundStyle(theme.base.text)
+                        .onChange(of: planId) { _, newValue in applyPlan(id: newValue) }
+                    }
+                    if editing == nil {
+                        Button("Add new plan") {
+                            planIdsBeforeAdd = Set(viewModel.plans.plans.map { $0.id })
+                            showingAddPlan = true
+                        }
+                        .font(.subheadline.weight(.semibold))
+                    }
                     DatePicker("Joining date", selection: $joinedOn, displayedComponents: .date)
                         .foregroundStyle(theme.base.text)
-                    Picker("Billing cycle", selection: $billingCycle) {
-                        ForEach(BillingCycle.allCases, id: \.self) { cycle in
-                            Text(cycle.title).tag(cycle)
+                    if isPlanLocked {
+                        lockedRow("Billing cycle", billingCycle.title)
+                    } else {
+                        Picker("Billing cycle", selection: $billingCycle) {
+                            ForEach(BillingCycle.allCases, id: \.self) { cycle in
+                                Text(cycle.title).tag(cycle)
+                            }
                         }
+                        .foregroundStyle(theme.base.text)
                     }
-                    .foregroundStyle(theme.base.text)
 
                     Text("Amount per \(billingCycle.title.lowercased()) cycle (\(viewModel.currency))")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(theme.base.text)
-                    ManiInputField(label: "Cardio", text: $cardio, placeholder: "0", keyboard: .number, submitKind: .next)
-                    ManiInputField(label: "Strength", text: $strength, placeholder: "0", keyboard: .number, submitKind: .next)
-                    ManiInputField(label: "Personal training", text: $personal, placeholder: "0", keyboard: .number, submitKind: .next)
+                    if isPlanLocked {
+                        lockedRow("Cardio", viewModel.formatted(amount(cardio) ?? 0))
+                        lockedRow("Strength", viewModel.formatted(amount(strength) ?? 0))
+                        lockedRow("Personal training", viewModel.formatted(amount(personal) ?? 0))
+                    } else {
+                        ManiInputField(label: "Cardio", text: $cardio, placeholder: "0", keyboard: .number, submitKind: .next)
+                        ManiInputField(label: "Strength", text: $strength, placeholder: "0", keyboard: .number, submitKind: .next)
+                        ManiInputField(label: "Personal training", text: $personal, placeholder: "0", keyboard: .number, submitKind: .next)
+                    }
                     HStack {
                         Text("Total").fontWeight(.semibold)
                         Spacer()
@@ -82,6 +113,39 @@ struct AddMemberView: View {
             }
         }
         .background(theme.base.background)
+        .sheet(isPresented: $showingAddPlan, onDismiss: selectNewPlan) {
+            AddPlanView(viewModel: viewModel.plans, isPresented: $showingAddPlan)
+        }
+    }
+
+    /// True while an existing plan is chosen: its cycle and fees come from the plan and can't be edited here.
+    /// Choose "Custom" to type them by hand.
+    private var isPlanLocked: Bool {
+        !planId.isEmpty && viewModel.plans.plans.contains { $0.id == planId }
+    }
+
+    private func lockedRow(_ title: String, _ value: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text(value)
+        }
+        .foregroundStyle(theme.base.textSecondary)
+    }
+
+    /// After the Add plan sheet closes, picks the plan it created (if any) and fills the fees from it.
+    private func selectNewPlan() {
+        guard let created = viewModel.plans.plans.first(where: { !planIdsBeforeAdd.contains($0.id) }) else { return }
+        planId = created.id
+    }
+
+    /// Fills the billing cycle and fees from the chosen plan. They stay editable. "Custom" leaves them as they are.
+    private func applyPlan(id: String) {
+        guard let plan = viewModel.plans.activePlans.first(where: { $0.id == id }) else { return }
+        billingCycle = plan.billingCycle
+        cardio = Self.text(plan.fee.cardio)
+        strength = Self.text(plan.fee.strength)
+        personal = Self.text(plan.fee.personal)
     }
 
     /// Whole rupees. Blank counts as zero; anything unreadable or negative is nil.
@@ -102,6 +166,7 @@ struct AddMemberView: View {
             viewModel.errorMessage = "Enter whole-rupee amounts."
             return
         }
+        let fee = MemberFee(cardio: cardioFee, strength: strengthFee, personal: personalFee)
         isSaving = true
         let details = NewMember(
             name: name,
@@ -109,7 +174,8 @@ struct AddMemberView: View {
             notes: notes,
             joinedOn: joinedOn.timeIntervalSince1970,
             billingCycle: billingCycle,
-            fee: MemberFee(cardio: cardioFee, strength: strengthFee, personal: personalFee)
+            fee: fee,
+            planId: isPlanLocked ? planId : nil
         )
         let saved: Bool
         if let editing {

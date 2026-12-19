@@ -15,12 +15,18 @@ public final class MembersViewModel {
     public var errorMessage: String?
     public var searchText = ""
     /// The gym's currency, set by the app shell from `Gym.currency`.
-    public var currency = "INR"
+    public var currency = "INR" {
+        didSet { plans.currency = currency }
+    }
+
+    /// The gym's fee plans, offered when adding a member.
+    public let plans: PlansViewModel
 
     private let repository: any MemberRepositoryProtocol
 
-    public init(repository: any MemberRepositoryProtocol) {
+    public init(repository: any MemberRepositoryProtocol, plans: PlansViewModel) {
         self.repository = repository
+        self.plans = plans
     }
 
     /// Members matching the search text by name or phone.
@@ -91,6 +97,16 @@ public final class MembersViewModel {
     /// "₹500" for INR, "500 USD" for other codes.
     func formatted(_ amount: Int) -> String {
         currency == "INR" ? "₹\(amount)" : "\(amount) \(currency)"
+    }
+
+    /// The member's plan history, oldest first, for the detail screen.
+    func planHistory(memberId: String) async -> [MemberPlanHistory] {
+        do {
+            return try await repository.planHistory(memberId: memberId)
+        } catch {
+            logger.error("Loading plan history failed: \(error.localizedDescription)")
+            return []
+        }
     }
 
     func member(id: String) -> Member? {

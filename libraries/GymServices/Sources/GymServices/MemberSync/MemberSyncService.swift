@@ -35,6 +35,7 @@ public final class MemberSyncService: MemberSyncing {
             "updatedTimestamp": member.updatedAt,
             "isDeleted": member.isDeleted
         ]
+        if let planId = member.planId { data["planId"] = planId }
         if let notes = member.notes { data["notes"] = notes }
         if let deletedAt = member.deletedAt { data["deletedAt"] = deletedAt }
         do {

@@ -55,6 +55,8 @@ public struct Member: Identifiable, Codable, Hashable, Sendable {
     public var notes: String?
     public var billingCycle: BillingCycle
     public var fee: MemberFee
+    /// The plan the member is on now, or nil for custom fees. Past months live in `MemberPlanHistory`.
+    public var planId: String?
     public var status: MemberStatus
     public var createdAt: Double
     public var updatedAt: Double
@@ -69,6 +71,7 @@ public struct Member: Identifiable, Codable, Hashable, Sendable {
         notes: String? = nil,
         billingCycle: BillingCycle = .monthly,
         fee: MemberFee = MemberFee(),
+        planId: String? = nil,
         status: MemberStatus = .active,
         createdAt: Double = Date().timeIntervalSince1970,
         updatedAt: Double = Date().timeIntervalSince1970,
@@ -82,6 +85,7 @@ public struct Member: Identifiable, Codable, Hashable, Sendable {
         self.notes = notes
         self.billingCycle = billingCycle
         self.fee = fee
+        self.planId = planId
         self.status = status
         self.createdAt = createdAt
         self.updatedAt = updatedAt
