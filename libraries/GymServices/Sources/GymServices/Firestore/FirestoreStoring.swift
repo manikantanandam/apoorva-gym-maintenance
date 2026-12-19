@@ -60,4 +60,5 @@ public final class FirebaseFirestoreStore: FirestoreStoring, @unchecked Sendable
 
 extension String {
     static let users = "users"
+    static let gyms = "gyms"
 }

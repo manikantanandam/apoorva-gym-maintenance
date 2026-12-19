@@ -1,11 +1,19 @@
 rules_version = '2';
 
-// Interim rules until gyms exist (see docs/08-firestore-and-rules.md).
-// Everything is denied except a signed-in user's own profile.
+// Interim rules (see docs/08-firestore-and-rules.md): a signed-in user owns their profile and the gyms they created.
+// TODO: assignedGymIds is user-writable for now, so a user could assign themselves someone else's gym id.
+// Tighten with invites and roles when staff management lands.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /users/{uid} {
       allow read, create, update: if request.auth != null && request.auth.uid == uid;
+      allow delete: if false;
+    }
+
+    match /gyms/{gymId} {
+      allow create: if request.auth != null && request.resource.data.ownerUid == request.auth.uid;
+      allow read, update: if request.auth != null
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.assignedGymIds.hasAny([gymId]);
       allow delete: if false;
     }
   }

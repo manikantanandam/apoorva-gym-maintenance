@@ -11,9 +11,6 @@ private let logger = AppLogger(category: .storage)
 /// Composition root. Dependencies are built lazily and passed down; there are no singletons.
 @MainActor
 public final class AppContainer {
-    /// Placeholder until gym onboarding exists. Every record is scoped by this id.
-    public static let localGymId = "local"
-
     public lazy var database: GymDatabase = {
         let directory = NSSearchPathForDirectoriesInDomains(.documentDirectory, .userDomainMask, true).first ?? NSTemporaryDirectory()
         do {
@@ -30,12 +27,16 @@ public final class AppContainer {
         }
     }()
 
-    public lazy var memberRepository: any MemberRepositoryProtocol = MemberRepository(
-        storage: MemberLocalStorage(database: database),
-        gymId: AppContainer.localGymId
-    )
+    private var membersViewModels: [String: MembersViewModel] = [:]
 
-    public lazy var membersViewModel = MembersViewModel(repository: memberRepository)
+    /// One view model per gym, so switching tabs keeps the loaded list.
+    public func membersViewModel(gymId: String) -> MembersViewModel {
+        if let existing = membersViewModels[gymId] { return existing }
+        let repository = MemberRepository(storage: MemberLocalStorage(database: database), gymId: gymId)
+        let viewModel = MembersViewModel(repository: repository)
+        membersViewModels[gymId] = viewModel
+        return viewModel
+    }
 
     /// Real Firebase Auth once a Firebase config file is bundled; otherwise an in-memory stand-in.
     public lazy var authService: any AuthServicing = {
@@ -46,6 +47,9 @@ public final class AppContainer {
 
     public lazy var userService: any UserServiceProtocol = FirebaseBootstrap.isConfigured ? UserService() : NoOpUserService()
 
+    public lazy var gymService: any GymServiceProtocol = FirebaseBootstrap.isConfigured ? GymService() : LocalGymService()
+
+    public lazy var gymSetupViewModel = GymSetupViewModel(gymService: gymService)
     public lazy var sessionViewModel = SessionViewModel(authService: authService)
     public lazy var loginViewModel = LoginViewModel(authService: authService, userService: userService)
 

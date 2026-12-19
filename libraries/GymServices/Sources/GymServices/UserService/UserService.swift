@@ -27,6 +27,7 @@ public final class UserService: UserServiceProtocol {
     }
 
     public func createProfile(for account: AuthAccount, name: String, role: AppUserRole) async throws {
+        let now = Date().timeIntervalSince1970
         let data: [String: Any] = [
             "id": account.uid,
             "name": name,
@@ -34,7 +35,8 @@ public final class UserService: UserServiceProtocol {
             "role": role.rawValue,
             "status": "active",
             "assignedGymIds": [],
-            "updatedTimestamp": Date().timeIntervalSince1970,
+            "createdAt": now,
+            "updatedTimestamp": now,
             "isDeleted": false
         ]
         try store.setData(data, path: "\(String.users)/\(account.uid)", merge: true)
