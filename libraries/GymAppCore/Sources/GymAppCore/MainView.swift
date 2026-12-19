@@ -39,6 +39,8 @@ struct SignedInView: View {
         TabView {
             home(setup)
                 .tabItem { Label("Home", systemImage: "house") }
+            membersTab(setup)
+                .tabItem { Label("Members", systemImage: "person.2") }
             dues(setup)
                 .tabItem { Label("Dues", systemImage: "indianrupeesign.circle") }
             reports(setup)
@@ -49,6 +51,16 @@ struct SignedInView: View {
                 .tabItem { Label("Profile", systemImage: "person.crop.circle") }
         }
         .task(id: account.uid) { await setup.load(for: account) }
+    }
+
+    /// The Members tab needs a gym, so it stays empty until Home has one.
+    @ViewBuilder
+    private func membersTab(_ setup: GymSetupViewModel) -> some View {
+        if case .ready(let gymIds) = setup.state {
+            MembersView(viewModel: container.membersViewModel(gymId: gymIds[0], currency: setup.currency, gymName: setup.gym?.name ?? ""))
+        } else {
+            Text("Create or join a gym to see members.").foregroundStyle(.secondary)
+        }
     }
 
     /// The Reports tab needs a gym, so it stays empty until Home has one.
@@ -83,7 +95,7 @@ struct SignedInView: View {
         case .failed(let message):
             GymLoadFailedView(message: message, onRetry: { Task { await setup.load(for: account) } })
         case .ready(let gymIds):
-            MembersView(viewModel: container.membersViewModel(gymId: gymIds[0], currency: setup.currency, gymName: setup.gym?.name ?? ""))
+            HomeView(members: container.membersViewModel(gymId: gymIds[0], currency: setup.currency, gymName: setup.gym?.name ?? ""))
         }
     }
 }
