@@ -8,6 +8,7 @@ let package = Package(
     dependencies: [
         .package(path: "../GymModels"),
         .package(path: "../GymRepository"),
+        .package(path: "../GymServices"),
         .package(path: "../GymFeatureFlags"),
         .package(url: "https://github.com/manikantanandam/ManiLogger.git", exact: "1.2.1"),
         .package(url: "https://github.com/manikantanandam/ManiSwiftUIComponents.git", exact: "1.3.0"),
@@ -18,6 +19,7 @@ let package = Package(
         .target(name: "GymModules", dependencies: [
             .product(name: "GymModels", package: "GymModels"),
             .product(name: "GymRepository", package: "GymRepository"),
+            .product(name: "GymServices", package: "GymServices"),
             .product(name: "GymFeatureFlags", package: "GymFeatureFlags"),
             .product(name: "ManiLogger", package: "ManiLogger"),
             .product(name: "ManiSwiftUIComponents", package: "ManiSwiftUIComponents"),

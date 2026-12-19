@@ -2,6 +2,7 @@ import Foundation
 import GymModels
 import GymRepository
 import GymStorage
+import GymServices
 import GymModules
 import ManiLogger
 
@@ -36,5 +37,17 @@ public final class AppContainer {
 
     public lazy var membersViewModel = MembersViewModel(repository: memberRepository)
 
-    public init() {}
+    /// Real Firebase Auth once a Firebase config file is bundled; otherwise an in-memory stand-in.
+    public lazy var authService: any AuthServicing = {
+        if FirebaseBootstrap.isConfigured { return AuthService() }
+        logger.warning("Firebase is not configured; using FakeAuthService (\(FakeAuthService.validEmail) / \(FakeAuthService.validPassword))")
+        return FakeAuthService()
+    }()
+
+    public lazy var sessionViewModel = SessionViewModel(authService: authService)
+    public lazy var loginViewModel = LoginViewModel(authService: authService)
+
+    public init() {
+        FirebaseBootstrap.configureIfAvailable()
+    }
 }

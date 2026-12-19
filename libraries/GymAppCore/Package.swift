@@ -8,6 +8,7 @@ let package = Package(
     dependencies: [
         .package(path: "../GymModels"),
         .package(path: "../GymRepository"),
+        .package(path: "../GymServices"),
         .package(path: "../GymStorage"),
         .package(path: "../GymModules"),
         .package(url: "https://github.com/manikantanandam/ManiLogger.git", exact: "1.2.1"),
@@ -19,6 +20,7 @@ let package = Package(
         .target(name: "GymAppCore", dependencies: [
             .product(name: "GymModels", package: "GymModels"),
             .product(name: "GymRepository", package: "GymRepository"),
+            .product(name: "GymServices", package: "GymServices"),
             .product(name: "GymStorage", package: "GymStorage"),
             .product(name: "GymModules", package: "GymModules"),
             .product(name: "ManiLogger", package: "ManiLogger"),
