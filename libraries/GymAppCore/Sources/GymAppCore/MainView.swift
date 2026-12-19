@@ -24,7 +24,7 @@ public struct MainView: View {
                 SignedInView(container: container, account: account)
             }
         }
-        .maniTheme(.apoorvaInk)
+        .maniTheme(from: container.themeStore)
         .task { await session.observe() }
     }
 }
@@ -47,6 +47,7 @@ struct SignedInView: View {
                 .tabItem { Label("Reports", systemImage: "chart.bar") }
             ProfileView(account: account, onSignOut: { container.sessionViewModel.signOut() },
                         gymSetup: setup,
+                        themeStore: container.themeStore,
                         makeDeveloperViewModel: { container.makeDeveloperSettingsViewModel() })
                 .tabItem { Label("Profile", systemImage: "person.crop.circle") }
         }

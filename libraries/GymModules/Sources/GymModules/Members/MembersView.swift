@@ -6,8 +6,8 @@ public struct MembersView: View {
     @Environment(\.maniTheme) var theme
     @State var viewModel: MembersViewModel
     @State var showingAdd = false
-    @State var selectedId: String?
     @State var showingPlans = false
+    @State var selectedId: String?
 
     public init(viewModel: MembersViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -23,14 +23,16 @@ public struct MembersView: View {
                 }
             })
             ManiSearchField(text: $viewModel.searchText, placeholder: "Search name or phone")
-                .padding(.horizontal, 16)
-                .padding(.bottom, 8)
+                .padding(.horizontal, ManiSpacing.lg)
+                .padding(.bottom, ManiSpacing.sm)
+            filters
             content
         }
-        .background(theme.base.background)
+        .background(theme.base.background.ignoresSafeArea())
         .task {
             await viewModel.plans.load()
             await viewModel.load()
+            await viewModel.reports.load()
         }
         .sheet(isPresented: $showingPlans) {
             PlansView(viewModel: viewModel.plans, onClose: { showingPlans = false })
@@ -40,32 +42,69 @@ public struct MembersView: View {
         }
         .sheet(isPresented: Binding(get: { selectedId != nil }, set: { if !$0 { selectedId = nil } })) {
             if let id = selectedId {
-                MemberDetailView(viewModel: viewModel, memberId: id, onClose: { selectedId = nil })
+                MemberDetailView(viewModel: viewModel, memberId: id, onClose: {
+                    selectedId = nil
+                    Task { await viewModel.reports.load() }
+                })
             }
         }
+    }
+
+    private var filters: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: ManiSpacing.sm) {
+                ForEach(MembersViewModel.Filter.allCases, id: \.self) { option in
+                    ManiChip(option.title, isSelected: viewModel.filter == option) { viewModel.filter = option }
+                }
+            }
+            .padding(.horizontal, ManiSpacing.lg)
+        }
+        .padding(.bottom, ManiSpacing.sm)
     }
 
     @ViewBuilder
     private var content: some View {
         if viewModel.filteredMembers.isEmpty {
             Spacer()
-            Text(viewModel.members.isEmpty ? "No members yet. Tap + to add one." : "No matching members.")
-                .foregroundStyle(theme.base.textSecondary)
+            if viewModel.members.isEmpty {
+                ManiEmptyState(icon: .people, title: "No members yet", message: "Add your first member to start tracking fees.",
+                               actionTitle: "Add member", action: { showingAdd = true })
+            } else {
+                ManiEmptyState(icon: .people, title: "No matching members")
+            }
             Spacer()
         } else {
             ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(viewModel.filteredMembers) { member in
-                        ManiListRow(
-                            avatar: ManiAvatar(initials: member.initials),
-                            title: member.name,
-                            subtitle: member.phone.isEmpty ? nil : member.phone,
-                            status: member.status == .inactive ? ("Inactive", .neutral) : nil,
-                            action: { selectedId = member.id }
-                        )
+                ManiCard(padding: 0) {
+                    LazyVStack(spacing: 0) {
+                        ForEach(viewModel.filteredMembers) { member in
+                            ManiListRow(
+                                avatar: ManiAvatar(initials: member.initials),
+                                title: member.name,
+                                subtitle: subtitle(member),
+                                status: badge(member),
+                                action: { selectedId = member.id }
+                            )
+                        }
                     }
                 }
+                .padding(.horizontal, ManiSpacing.lg)
+                .padding(.bottom, ManiSpacing.lg)
             }
         }
+    }
+
+    /// The plan name, or the phone number for a member on custom fees.
+    private func subtitle(_ member: Member) -> String? {
+        if let planId = member.planId, let plan = viewModel.plans.plans.first(where: { $0.id == planId }) { return plan.name }
+        return member.phone.isEmpty ? nil : member.phone
+    }
+
+    /// "₹1500 due" for a member who owes, "Inactive" for one who left, nothing otherwise.
+    private func badge(_ member: Member) -> (text: String, kind: ManiStatusKind)? {
+        let due = viewModel.dueBalance(member.id)
+        if due > 0 { return ("\(viewModel.formatted(due)) due", .error) }
+        if member.status == .inactive { return ("Inactive", .neutral) }
+        return nil
     }
 }

@@ -49,59 +49,18 @@ struct AddMemberView: View {
                 Button("Cancel") { isPresented = false }
             })
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    ManiInputField(label: "Name", text: $name, placeholder: "Full name", submitKind: .next)
-                    ManiInputField(label: "Phone", text: $phone, placeholder: "10-digit number", keyboard: .phone, submitKind: .next)
-                    if !viewModel.plans.activePlans.isEmpty {
-                        Picker("Plan", selection: $planId) {
-                            Text("Custom").tag("")
-                            ForEach(viewModel.plans.activePlans) { plan in
-                                Text(plan.name).tag(plan.id)
-                            }
-                        }
-                        .foregroundStyle(theme.base.text)
-                        .onChange(of: planId) { _, newValue in applyPlan(id: newValue) }
+                VStack(alignment: .leading, spacing: ManiSpacing.lg) {
+                    GymSection("Details") {
+                        ManiInputField(label: "Name", text: $name, placeholder: "Full name", submitKind: .next)
+                        ManiInputField(label: "Phone", text: $phone, placeholder: "10-digit number", keyboard: .phone, submitKind: .next)
+                        DatePicker("Joining date", selection: $joinedOn, displayedComponents: .date)
+                            .foregroundStyle(theme.base.text)
+                        ManiInputField(label: "Notes", text: $notes, placeholder: "Optional")
                     }
-                    if editing == nil {
-                        Button("Add new plan") {
-                            planIdsBeforeAdd = Set(viewModel.plans.plans.map { $0.id })
-                            showingAddPlan = true
-                        }
-                        .font(.subheadline.weight(.semibold))
+                    GymSection("Plan and fees") {
+                        planPicker
+                        feeFields
                     }
-                    DatePicker("Joining date", selection: $joinedOn, displayedComponents: .date)
-                        .foregroundStyle(theme.base.text)
-                    if isPlanLocked {
-                        lockedRow("Billing cycle", billingCycle.title)
-                    } else {
-                        Picker("Billing cycle", selection: $billingCycle) {
-                            ForEach(BillingCycle.allCases, id: \.self) { cycle in
-                                Text(cycle.title).tag(cycle)
-                            }
-                        }
-                        .foregroundStyle(theme.base.text)
-                    }
-
-                    Text("Amount per \(billingCycle.title.lowercased()) cycle (\(viewModel.currency))")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(theme.base.text)
-                    if isPlanLocked {
-                        lockedRow("Cardio", viewModel.formatted(amount(cardio) ?? 0))
-                        lockedRow("Strength", viewModel.formatted(amount(strength) ?? 0))
-                        lockedRow("Personal training", viewModel.formatted(amount(personal) ?? 0))
-                    } else {
-                        ManiInputField(label: "Cardio", text: $cardio, placeholder: "0", keyboard: .number, submitKind: .next)
-                        ManiInputField(label: "Strength", text: $strength, placeholder: "0", keyboard: .number, submitKind: .next)
-                        ManiInputField(label: "Personal training", text: $personal, placeholder: "0", keyboard: .number, submitKind: .next)
-                    }
-                    HStack {
-                        Text("Total").fontWeight(.semibold)
-                        Spacer()
-                        Text(viewModel.formatted(total)).fontWeight(.semibold)
-                    }
-                    .foregroundStyle(theme.base.text)
-
-                    ManiInputField(label: "Notes", text: $notes, placeholder: "Optional")
                     if let message = viewModel.errorMessage {
                         Text(message).foregroundStyle(theme.base.error)
                     }
@@ -109,13 +68,72 @@ struct AddMemberView: View {
                         Task { await save() }
                     }
                 }
-                .padding(16)
+                .padding(ManiSpacing.lg)
             }
         }
-        .background(theme.base.background)
+        .background(theme.base.background.ignoresSafeArea())
         .sheet(isPresented: $showingAddPlan, onDismiss: selectNewPlan) {
             AddPlanView(viewModel: viewModel.plans, isPresented: $showingAddPlan)
         }
+    }
+
+    @ViewBuilder
+    private var planPicker: some View {
+        if !viewModel.plans.activePlans.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: ManiSpacing.sm) {
+                    ManiChip("Custom", isSelected: planId.isEmpty) { select("") }
+                    ForEach(viewModel.plans.activePlans) { plan in
+                        ManiChip(plan.name, isSelected: planId == plan.id) { select(plan.id) }
+                    }
+                }
+            }
+        }
+        if editing == nil {
+            Button("Add new plan") {
+                planIdsBeforeAdd = Set(viewModel.plans.plans.map { $0.id })
+                showingAddPlan = true
+            }
+            .font(.subheadline.weight(.semibold))
+        }
+    }
+
+    @ViewBuilder
+    private var feeFields: some View {
+        if isPlanLocked {
+            lockedRow("Billing cycle", billingCycle.title)
+        } else {
+            Picker("Billing cycle", selection: $billingCycle) {
+                ForEach(BillingCycle.allCases, id: \.self) { cycle in
+                    Text(cycle.title).tag(cycle)
+                }
+            }
+            .foregroundStyle(theme.base.text)
+        }
+        Text("Amount per \(billingCycle.title.lowercased()) cycle (\(viewModel.currency))")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(theme.base.text)
+        if isPlanLocked {
+            lockedRow("Cardio", viewModel.formatted(amount(cardio) ?? 0))
+            lockedRow("Strength", viewModel.formatted(amount(strength) ?? 0))
+            lockedRow("Personal training", viewModel.formatted(amount(personal) ?? 0))
+        } else {
+            ManiInputField(label: "Cardio", text: $cardio, placeholder: "0", keyboard: .number, submitKind: .next)
+            ManiInputField(label: "Strength", text: $strength, placeholder: "0", keyboard: .number, submitKind: .next)
+            ManiInputField(label: "Personal training", text: $personal, placeholder: "0", keyboard: .number, submitKind: .next)
+        }
+        HStack {
+            Text("Total").fontWeight(.semibold)
+            Spacer()
+            Text(viewModel.formatted(total)).fontWeight(.semibold)
+        }
+        .foregroundStyle(theme.base.text)
+    }
+
+    /// Picks a plan chip, or "Custom" (empty id), and fills the fees from the plan.
+    private func select(_ id: String) {
+        planId = id
+        applyPlan(id: id)
     }
 
     /// True while an existing plan is chosen: its cycle and fees come from the plan and can't be edited here.
@@ -136,7 +154,7 @@ struct AddMemberView: View {
     /// After the Add plan sheet closes, picks the plan it created (if any) and fills the fees from it.
     private func selectNewPlan() {
         guard let created = viewModel.plans.plans.first(where: { !planIdsBeforeAdd.contains($0.id) }) else { return }
-        planId = created.id
+        select(created.id)
     }
 
     /// Fills the billing cycle and fees from the chosen plan. They stay editable. "Custom" leaves them as they are.

@@ -25,7 +25,7 @@ struct MonthlyHistoryView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Monthly history").font(.subheadline.weight(.semibold)).foregroundStyle(theme.base.text)
+                Text("Year").foregroundStyle(theme.base.textSecondary)
                 Spacer()
                 Picker("Year", selection: $year) {
                     ForEach(years, id: \.self) { value in
@@ -42,27 +42,16 @@ struct MonthlyHistoryView: View {
                         }
                     }
                     Spacer()
-                    Text(statusText(month))
-                        .fontWeight(.semibold)
-                        .foregroundStyle(color(month))
+                    if let status = month.status {
+                        ManiStatusBadge(status.title, kind: status == .paid ? .success : (status == .partial ? .warning : .error), size: .compact)
+                    } else {
+                        Text("-").foregroundStyle(theme.base.textSecondary)
+                    }
                 }
             }
         }
         .task(id: "\(year)-\(refreshKey)") {
             months = await viewModel.monthlyDues(memberId: member.id, year: year)
-        }
-    }
-
-    private func statusText(_ month: MonthDue) -> String {
-        guard let status = month.status else { return "-" }
-        return status.title
-    }
-
-    private func color(_ month: MonthDue) -> Color {
-        switch month.status {
-        case .paid: return theme.base.text
-        case .partial, .unpaid: return theme.base.error
-        case nil: return theme.base.textSecondary
         }
     }
 

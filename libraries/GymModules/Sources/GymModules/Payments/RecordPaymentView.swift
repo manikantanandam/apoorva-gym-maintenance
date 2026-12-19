@@ -31,25 +31,28 @@ struct RecordPaymentView: View {
                 Button("Cancel", action: onClose)
             })
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    monthsSection
-                    ManiInputField(
-                        label: "Amount (\(viewModel.currency))",
-                        text: Binding(get: { amount }, set: { amount = $0; amountEdited = true }),
-                        placeholder: "0", keyboard: .number, submitKind: .next
-                    )
-                    if let hint = splitHint {
-                        Text(hint).font(.footnote).foregroundStyle(theme.base.textSecondary)
-                    }
-                    DatePicker("Paid on", selection: $paidOn, displayedComponents: .date)
-                        .foregroundStyle(theme.base.text)
-                    Picker("Mode", selection: $mode) {
-                        ForEach(PaymentMode.allCases, id: \.self) { mode in
-                            Text(mode.title).tag(mode)
+                VStack(alignment: .leading, spacing: ManiSpacing.lg) {
+                    GymSection("Paying for") { monthsList }
+                    GymSection("Payment") {
+                        ManiInputField(
+                            label: "Amount (\(viewModel.currency))",
+                            text: Binding(get: { amount }, set: { amount = $0; amountEdited = true }),
+                            placeholder: "0", keyboard: .number, submitKind: .next
+                        )
+                        if let hint = splitHint {
+                            Text(hint).font(.footnote).foregroundStyle(theme.base.textSecondary)
                         }
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: ManiSpacing.sm) {
+                                ForEach(PaymentMode.allCases, id: \.self) { option in
+                                    ManiChip(option.title, isSelected: mode == option) { mode = option }
+                                }
+                            }
+                        }
+                        DatePicker("Paid on", selection: $paidOn, displayedComponents: .date)
+                            .foregroundStyle(theme.base.text)
+                        ManiInputField(label: "Note", text: $note, placeholder: "Optional")
                     }
-                    .foregroundStyle(theme.base.text)
-                    ManiInputField(label: "Note", text: $note, placeholder: "Optional")
                     if let message = viewModel.errorMessage {
                         Text(message).foregroundStyle(theme.base.error)
                     }
@@ -57,10 +60,10 @@ struct RecordPaymentView: View {
                         Task { await save() }
                     }
                 }
-                .padding(16)
+                .padding(ManiSpacing.lg)
             }
         }
-        .background(theme.base.background)
+        .background(theme.base.background.ignoresSafeArea())
         .task {
             viewModel.errorMessage = nil
             pending = await viewModel.pendingMonths(memberId: memberId)
@@ -73,8 +76,7 @@ struct RecordPaymentView: View {
     }
 
     @ViewBuilder
-    private var monthsSection: some View {
-        Text("Paying for").font(.subheadline.weight(.semibold)).foregroundStyle(theme.base.text)
+    private var monthsList: some View {
         if pending.isEmpty {
             Text("Nothing is pending. This will be saved as an advance.").foregroundStyle(theme.base.textSecondary)
         }

@@ -33,7 +33,7 @@ public final actor MemberPlanHistoryLocalStorage: MemberPlanHistoryStorageProtoc
     }
 
     public func saveEntry(_ entry: MemberPlanHistory) async throws {
-        try await database.withContext { context in
+        _ = try await database.withContext { context in
             try context.insert(entry, upsert: true)
         }
     }

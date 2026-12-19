@@ -3,20 +3,24 @@ import GymModels
 import GymServices
 import ManiSwiftUIComponents
 
-/// Account details, sign out and, in debug builds, the Developer screen.
+/// Account details, gym, appearance, sign out and, in debug builds, the Developer screen.
 public struct ProfileView: View {
     @Environment(\.maniTheme) var theme
     let account: AuthAccount
     let onSignOut: () -> Void
     let makeDeveloperViewModel: () -> DeveloperSettingsViewModel
     let gymSetup: GymSetupViewModel
+    let themeStore: ThemeStore
     @State var viewModel: DeveloperSettingsViewModel?
     @State var showingGym = false
+    @State var showingAppearance = false
 
     public init(account: AuthAccount, onSignOut: @escaping () -> Void,
                 gymSetup: GymSetupViewModel,
+                themeStore: ThemeStore,
                 makeDeveloperViewModel: @escaping () -> DeveloperSettingsViewModel) {
         self.gymSetup = gymSetup
+        self.themeStore = themeStore
         self.account = account
         self.onSignOut = onSignOut
         self.makeDeveloperViewModel = makeDeveloperViewModel
@@ -26,28 +30,41 @@ public struct ProfileView: View {
         VStack(spacing: 0) {
             ManiAppBar(title: "Profile")
             ScrollView {
-                VStack(alignment: .leading, spacing: ManiSpacing.md) {
-                    row("Email", account.email ?? "")
-                    row("Environment", FirebaseEnvironment.active.title)
-                    if let gym = gymSetup.gym {
-                        row("Gym", gym.name)
-                        ManiButton("Gym details") { showingGym = true }
+                VStack(alignment: .leading, spacing: ManiSpacing.lg) {
+                    header
+                    ManiCard(padding: 0) {
+                        VStack(spacing: 0) {
+                            if let gym = gymSetup.gym {
+                                GymIconRow(icon: .store, title: gym.name, subtitle: "Gym details", action: { showingGym = true })
+                            }
+                            GymIconRow(icon: .palette, title: "Appearance",
+                                       subtitle: "\(themeStore.preference.accent.title) · \(themeStore.preference.style.title)",
+                                       action: { showingAppearance = true })
+                            if FirebaseEnvironment.showsDeveloperTools {
+                                GymIconRow(icon: .settings, title: "Developer settings",
+                                           subtitle: FirebaseEnvironment.active.title,
+                                           action: { viewModel = makeDeveloperViewModel() })
+                            }
+                        }
                     }
-                    if FirebaseEnvironment.showsDeveloperTools {
-                        ManiButton("Developer settings") { viewModel = makeDeveloperViewModel() }
+                    Button(action: onSignOut) {
+                        Text("Sign out")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(theme.base.error)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, ManiSpacing.md)
                     }
-                    Button("Sign out", action: onSignOut)
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, ManiSpacing.md)
                 }
-                .padding(ManiSpacing.xl)
+                .padding(ManiSpacing.lg)
             }
         }
         .background(theme.base.background.ignoresSafeArea())
         .sheet(isPresented: $showingGym) {
             GymDetailsView(viewModel: gymSetup, canEdit: gymSetup.gym?.ownerUid == account.uid,
                            onClose: { showingGym = false })
+        }
+        .sheet(isPresented: $showingAppearance) {
+            AppearanceView(store: themeStore, onClose: { showingAppearance = false })
         }
         .sheet(isPresented: Binding(get: { viewModel != nil }, set: { if !$0 { viewModel = nil } })) {
             if let viewModel {
@@ -56,13 +73,16 @@ public struct ProfileView: View {
         }
     }
 
-    private func row(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(.footnote)
-                .foregroundStyle(theme.base.textSecondary)
-            Text(value)
-                .foregroundStyle(theme.base.text)
+    private var header: some View {
+        ManiCard {
+            HStack(spacing: ManiSpacing.md) {
+                ManiAvatar(initials: String((account.email ?? "?").prefix(1)).uppercased(), size: 56)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(account.email ?? "").font(.headline).foregroundStyle(theme.base.text)
+                    Text(gymSetup.gym?.name ?? "No gym yet").font(.footnote).foregroundStyle(theme.base.textSecondary)
+                }
+                Spacer()
+            }
         }
     }
 }

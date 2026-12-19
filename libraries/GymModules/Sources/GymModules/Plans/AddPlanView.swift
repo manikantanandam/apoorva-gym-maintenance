@@ -41,7 +41,8 @@ struct AddPlanView: View {
                 Button("Cancel") { isPresented = false }
             })
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: ManiSpacing.lg) {
+                  GymSection("Plan") {
                     ManiInputField(label: "Name", text: $name, placeholder: "e.g. Monthly standard", submitKind: .next)
                     Picker("Billing cycle", selection: $billingCycle) {
                         ForEach(BillingCycle.allCases, id: \.self) { cycle in
@@ -66,6 +67,7 @@ struct AddPlanView: View {
                     if editing != nil {
                         Toggle("Active", isOn: $isActive).foregroundStyle(theme.base.text)
                     }
+                  }
                     if let message = viewModel.errorMessage {
                         Text(message).foregroundStyle(theme.base.error)
                     }
@@ -83,10 +85,10 @@ struct AddPlanView: View {
                         .frame(maxWidth: .infinity)
                     }
                 }
-                .padding(16)
+                .padding(ManiSpacing.lg)
             }
         }
-        .background(theme.base.background)
+        .background(theme.base.background.ignoresSafeArea())
     }
 
     /// Whole rupees. Blank counts as zero; anything unreadable or negative is nil.

@@ -16,27 +16,32 @@ struct PaymentHistoryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ManiAppBar(title: "\(member.name) · Payments", leading: {
+            ManiAppBar(title: "Payments", leading: {
                 Button("Close", action: onClose)
             })
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: ManiSpacing.lg) {
+                    memberHeader
                     if let dues {
-                        summaryRow("Balance", "\(viewModel.formatted(max(dues.balance, 0))) · \(dues.status.title)")
-                        summaryRow("Charged so far", viewModel.formatted(dues.charged))
-                        summaryRow("Paid", viewModel.formatted(dues.paid))
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: ManiSpacing.md), GridItem(.flexible(), spacing: ManiSpacing.md), GridItem(.flexible(), spacing: ManiSpacing.md)], spacing: ManiSpacing.md) {
+                            ManiKPITile(title: "Balance", value: viewModel.formatted(max(dues.balance, 0)), isHighlighted: dues.balance > 0)
+                            ManiKPITile(title: "Paid", value: viewModel.formatted(dues.paid))
+                            ManiKPITile(title: "Charged", value: viewModel.formatted(dues.charged))
+                        }
                     }
                     ManiButton("Record payment") { showingPayment = true }
-                    MonthlyHistoryView(viewModel: viewModel, member: member, refreshKey: payments.count)
+                    GymSection("Monthly history") {
+                        MonthlyHistoryView(viewModel: viewModel, member: member, refreshKey: payments.count)
+                    }
                     paymentsList
                     if let message = viewModel.errorMessage {
                         Text(message).foregroundStyle(theme.base.error)
                     }
                 }
-                .padding(16)
+                .padding(ManiSpacing.lg)
             }
         }
-        .background(theme.base.background)
+        .background(theme.base.background.ignoresSafeArea())
         .task { await reload() }
         .sheet(isPresented: $showingPayment, onDismiss: { Task { await reload() } }) {
             RecordPaymentView(
@@ -47,32 +52,48 @@ struct PaymentHistoryView: View {
         }
     }
 
+    private var memberHeader: some View {
+        HStack(spacing: ManiSpacing.md) {
+            ManiAvatar(initials: member.initials, size: 48)
+            Text(member.name).font(.title3.weight(.semibold)).foregroundStyle(theme.base.text)
+            Spacer()
+            if let dues {
+                ManiStatusBadge(dues.status.title, kind: dues.status == .paid ? .success : (dues.status == .partial ? .warning : .error))
+            }
+        }
+    }
+
     @ViewBuilder
     private var paymentsList: some View {
-        Text("Payments").font(.subheadline.weight(.semibold)).foregroundStyle(theme.base.text)
-        if payments.isEmpty {
-            Text("No payments yet.").foregroundStyle(theme.base.textSecondary)
-        }
-        ForEach(payments) { payment in
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(viewModel.formatted(payment.amount)) · \(payment.mode.title)")
-                        .foregroundStyle(theme.base.text)
-                    Text(dateLine(payment))
-                        .font(.footnote)
-                        .foregroundStyle(theme.base.textSecondary)
-                    if let note = payment.note {
-                        Text(note).font(.footnote).foregroundStyle(theme.base.textSecondary)
+        VStack(alignment: .leading, spacing: ManiSpacing.sm) {
+            GymHeading("Payments")
+            if payments.isEmpty {
+                ManiCard {
+                    ManiEmptyState(icon: .wallet, title: "No payments yet", message: "Recorded payments appear here.")
+                }
+            } else {
+                ManiCard(padding: 0) {
+                    VStack(spacing: 0) {
+                        ForEach(payments) { payment in
+                            HStack {
+                                ManiListRow(
+                                    title: viewModel.formatted(payment.amount),
+                                    subtitle: [dateLine(payment), payment.note].compactMap { $0 }.joined(separator: " · "),
+                                    value: payment.mode.title
+                                )
+                                Button {
+                                    Task {
+                                        await viewModel.deletePayment(id: payment.id)
+                                        await reload()
+                                    }
+                                } label: {
+                                    Text("Delete").font(.footnote).foregroundStyle(theme.base.error)
+                                }
+                                .padding(.trailing, ManiSpacing.lg)
+                            }
+                        }
                     }
                 }
-                Spacer()
-                Button("Delete", role: .destructive) {
-                    Task {
-                        await viewModel.deletePayment(id: payment.id)
-                        await reload()
-                    }
-                }
-                .font(.footnote)
             }
         }
     }
@@ -88,13 +109,6 @@ struct PaymentHistoryView: View {
         dues = await viewModel.dues(memberId: member.id)
         payments = await viewModel.payments(memberId: member.id)
         pending = await viewModel.pendingMonths(memberId: member.id)
-    }
-
-    private func summaryRow(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.footnote).foregroundStyle(theme.base.textSecondary)
-            Text(value).foregroundStyle(theme.base.text)
-        }
     }
 
     /// Stored in UTC; shown in the device's time zone.

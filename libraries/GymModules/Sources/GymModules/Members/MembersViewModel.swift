@@ -41,11 +41,38 @@ public final class MembersViewModel {
         self.reports = reports
     }
 
-    /// Members matching the search text by name or phone.
+    public enum Filter: String, CaseIterable {
+        case all, active, inactive, owing
+
+        var title: String {
+            switch self {
+            case .all: "All"
+            case .active: "Active"
+            case .inactive: "Inactive"
+            case .owing: "Owes"
+            }
+        }
+    }
+
+    public var filter = Filter.all
+
+    /// What `memberId` still owes, from the loaded dues. Zero when paid up or not loaded yet.
+    func dueBalance(_ memberId: String) -> Int {
+        max(reports.dueRows.first { $0.member.id == memberId }?.dues.balance ?? 0, 0)
+    }
+
+    /// Members matching the filter chip and the search text by name or phone.
     public var filteredMembers: [Member] {
+        let byFilter: [Member]
+        switch filter {
+        case .all: byFilter = members
+        case .active: byFilter = members.filter { $0.status == .active }
+        case .inactive: byFilter = members.filter { $0.status == .inactive }
+        case .owing: byFilter = members.filter { dueBalance($0.id) > 0 }
+        }
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !query.isEmpty else { return members }
-        return members.filter { $0.name.lowercased().contains(query) || $0.phone.contains(query) }
+        guard !query.isEmpty else { return byFilter }
+        return byFilter.filter { $0.name.lowercased().contains(query) || $0.phone.contains(query) }
     }
 
     public func load() async {

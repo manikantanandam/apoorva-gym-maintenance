@@ -34,7 +34,7 @@ public final actor MemberLocalStorage: MemberStorageProtocol {
     }
 
     public func saveMember(_ member: Member) async throws {
-        try await database.withContext { context in
+        _ = try await database.withContext { context in
             try context.insert(member, upsert: true)
         }
     }

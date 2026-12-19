@@ -18,17 +18,15 @@ public struct DuesView: View {
     public var body: some View {
         VStack(spacing: 0) {
             ManiAppBar(title: "Dues")
-            if !viewModel.owingRows.isEmpty {
-                HStack {
-                    Text("Outstanding").foregroundStyle(theme.base.textSecondary)
-                    Spacer()
-                    Text(viewModel.formatted(viewModel.totalOutstanding)).fontWeight(.semibold).foregroundStyle(theme.base.text)
+            ScrollView {
+                VStack(alignment: .leading, spacing: ManiSpacing.lg) {
+                    hero
+                    content
                 }
-                .padding(16)
+                .padding(ManiSpacing.lg)
             }
-            content
         }
-        .background(theme.base.background)
+        .background(theme.base.background.ignoresSafeArea())
         .task {
             await membersViewModel.load()
             await viewModel.load()
@@ -43,22 +41,39 @@ public struct DuesView: View {
         }
     }
 
+    private var hero: some View {
+        ManiCard {
+            VStack(spacing: ManiSpacing.sm) {
+                ManiHeroAmount(viewModel.formatted(viewModel.totalOutstanding), caption: "Outstanding", icon: .cashIn)
+                ManiStatusBadge(
+                    viewModel.owingRows.isEmpty ? "All paid up" : "\(viewModel.owingRows.count) \(viewModel.owingRows.count == 1 ? "member owes" : "members owe")",
+                    kind: viewModel.owingRows.isEmpty ? .success : .error
+                )
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
     @ViewBuilder
     private var content: some View {
         if viewModel.owingRows.isEmpty {
-            Spacer()
-            Text(viewModel.rows.isEmpty ? "No members yet." : "No dues. Everyone is paid up.")
-                .foregroundStyle(theme.base.textSecondary)
-            Spacer()
+            ManiCard {
+                ManiEmptyState(
+                    icon: .checkCircle,
+                    title: viewModel.rows.isEmpty ? "No members yet" : "Everyone is paid up",
+                    message: viewModel.rows.isEmpty ? "Add members to start tracking dues." : "Nothing is pending right now."
+                )
+            }
         } else {
-            ScrollView {
-                LazyVStack(spacing: 0) {
+            ManiCard(padding: 0) {
+                VStack(spacing: 0) {
                     ForEach(viewModel.owingRows) { row in
                         ManiListRow(
                             avatar: ManiAvatar(initials: row.member.initials),
                             title: row.member.name,
-                            subtitle: "\(viewModel.formatted(row.dues.balance)) due · paid \(viewModel.formatted(row.dues.paid)) of \(viewModel.formatted(row.dues.charged))",
-                            status: row.dues.status == .partial ? ("Partial", .neutral) : ("Unpaid", .neutral),
+                            subtitle: "Paid \(viewModel.formatted(row.dues.paid)) of \(viewModel.formatted(row.dues.charged))",
+                            value: viewModel.formatted(row.dues.balance),
+                            status: row.dues.status == .partial ? ("Partial", .warning) : ("Unpaid", .error),
                             action: { selectedId = row.member.id }
                         )
                     }

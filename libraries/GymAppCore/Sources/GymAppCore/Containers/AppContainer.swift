@@ -27,6 +27,9 @@ public final class AppContainer {
         }
     }()
 
+    /// The user's accent, Clean or Bold, and light or dark choice.
+    public lazy var themeStore = ThemeStore()
+
     private lazy var memberSync: any MemberSyncing = FirebaseBootstrap.isConfigured ? MemberSyncService() : NoOpMemberSync()
 
     private var membersViewModels: [String: MembersViewModel] = [:]

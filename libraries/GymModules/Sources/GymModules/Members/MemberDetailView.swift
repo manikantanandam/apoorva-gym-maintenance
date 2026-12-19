@@ -2,7 +2,7 @@ import SwiftUI
 import GymModels
 import ManiSwiftUIComponents
 
-/// One member's details, with edit, deactivate or activate, and soft delete.
+/// One member: who they are, what they owe, their plan, and the actions that go with it.
 struct MemberDetailView: View {
     @Environment(\.maniTheme) var theme
     @Environment(\.openURL) var openURL
@@ -20,54 +20,36 @@ struct MemberDetailView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ManiAppBar(title: viewModel.member(id: memberId)?.name ?? "Member", leading: {
+            ManiAppBar(title: "Member", leading: {
                 Button("Close", action: onClose)
+            }, trailing: {
+                Button("Edit") { showingEdit = true }
             })
             if let member = viewModel.member(id: memberId) {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        row("Status", member.status == .active ? "Active" : "Inactive")
-                        row("Phone", member.phone.isEmpty ? "-" : member.phone)
-                        row("Joined", Self.dateText(member.joinedOn))
-                        row("Plan", planTitle(member))
-                        duesSection(member)
-                        row("Billing cycle", member.billingCycle.title)
-                        row("Cardio", viewModel.formatted(member.fee.cardio))
-                        row("Strength", viewModel.formatted(member.fee.strength))
-                        row("Personal training", viewModel.formatted(member.fee.personal))
-                        row("Total per cycle", viewModel.formatted(member.fee.total))
-                        if !history.isEmpty {
-                            Text("Plan history").font(.subheadline.weight(.semibold)).foregroundStyle(theme.base.text)
-                            ForEach(history.reversed()) { entry in
-                                row(Self.monthText(entry.month), "\(entry.title) · \(viewModel.formatted(entry.fee.total)) \(entry.billingCycle.title.lowercased())")
-                            }
+                    VStack(alignment: .leading, spacing: ManiSpacing.lg) {
+                        header(member)
+                        duesTiles
+                        actions(member)
+                        pendingSection
+                        planSection(member)
+                        historySection
+                        if let notes = member.notes {
+                            GymSection("Notes") { Text(notes).foregroundStyle(theme.base.text) }
                         }
-                        if let notes = member.notes { row("Notes", notes) }
                         if let message = viewModel.errorMessage {
                             Text(message).foregroundStyle(theme.base.error)
                         }
-                        ManiButton("Edit") { showingEdit = true }
-                        Button(member.status == .active ? "Deactivate" : "Activate") {
-                            Task { await viewModel.setStatus(id: member.id, member.status == .active ? .inactive : .active) }
-                        }
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        Button("Delete member", role: .destructive) { showDeleteConfirm = true }
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity)
+                        footer(member)
                     }
-                    .padding(16)
+                    .padding(ManiSpacing.lg)
                 }
                 .task(id: member.updatedAt) {
                     history = await viewModel.planHistory(memberId: member.id)
                     await reloadDues()
                 }
                 .sheet(isPresented: $showingPayment, onDismiss: { Task { await reloadDues() } }) {
-                    RecordPaymentView(
-                        viewModel: viewModel.payments,
-                        memberId: member.id,
-                        onClose: { showingPayment = false }
-                    )
+                    RecordPaymentView(viewModel: viewModel.payments, memberId: member.id, onClose: { showingPayment = false })
                 }
                 .sheet(isPresented: $showingPaymentHistory, onDismiss: { Task { await reloadDues() } }) {
                     PaymentHistoryView(viewModel: viewModel.payments, member: member, onClose: { showingPaymentHistory = false })
@@ -89,42 +71,108 @@ struct MemberDetailView: View {
                 Spacer()
             }
         }
-        .background(theme.base.background)
+        .background(theme.base.background.ignoresSafeArea())
+    }
+
+    private func header(_ member: Member) -> some View {
+        ManiCard {
+            VStack(spacing: ManiSpacing.sm) {
+                ManiAvatar(initials: member.initials, size: 72)
+                Text(member.name).font(.title2.weight(.semibold)).foregroundStyle(theme.base.text)
+                if !member.phone.isEmpty {
+                    Text(member.phone).font(.subheadline).foregroundStyle(theme.base.textSecondary)
+                }
+                HStack(spacing: ManiSpacing.sm) {
+                    ManiStatusBadge(member.status == .active ? "Active" : "Inactive", kind: member.status == .active ? .success : .neutral)
+                    ManiStatusBadge(planTitle(member), kind: .neutral)
+                }
+                Text("Joined \(Self.dateText(member.joinedOn))").font(.footnote).foregroundStyle(theme.base.textSecondary)
+            }
+            .frame(maxWidth: .infinity)
+        }
     }
 
     @ViewBuilder
-    private func duesSection(_ member: Member) -> some View {
+    private var duesTiles: some View {
         if let dues {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Dues").font(.subheadline.weight(.semibold)).foregroundStyle(theme.base.text)
-                row("Balance", "\(viewModel.formatted(max(dues.balance, 0))) · \(dues.status.title)")
-                row("Charged so far", viewModel.formatted(dues.charged))
-                row("Paid", viewModel.formatted(dues.paid))
-                if !pending.isEmpty {
-                    Text("Pending months").font(.footnote).foregroundStyle(theme.base.textSecondary)
-                    ForEach(pending) { cycle in
-                        HStack {
-                            Text(DueReminder.label(cycle)).foregroundStyle(theme.base.text)
-                            Spacer()
-                            Text(viewModel.formatted(cycle.balance)).foregroundStyle(theme.base.error)
-                        }
-                    }
-                }
-                ManiButton("Record payment") { showingPayment = true }
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: ManiSpacing.md), GridItem(.flexible(), spacing: ManiSpacing.md), GridItem(.flexible(), spacing: ManiSpacing.md)], spacing: ManiSpacing.md) {
+                ManiKPITile(title: "Balance", value: viewModel.formatted(max(dues.balance, 0)), isHighlighted: dues.balance > 0)
+                ManiKPITile(title: "Paid", value: viewModel.formatted(dues.paid))
+                ManiKPITile(title: "Charged", value: viewModel.formatted(dues.charged))
+            }
+        }
+    }
+
+    private func actions(_ member: Member) -> some View {
+        VStack(spacing: ManiSpacing.sm) {
+            ManiButton("Record payment") { showingPayment = true }
+            HStack(spacing: ManiSpacing.sm) {
+                actionChip("Payment history") { showingPaymentHistory = true }
                 if !pending.isEmpty, let link = reminderLink(member, sms: false) {
-                    Button("Send reminder on WhatsApp") { openURL(link) }
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
+                    actionChip("WhatsApp reminder") { openURL(link) }
                 }
                 if !pending.isEmpty, let link = reminderLink(member, sms: true) {
-                    Button("Send reminder by SMS") { openURL(link) }
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
+                    actionChip("SMS") { openURL(link) }
                 }
-                Button("Payment history") { showingPaymentHistory = true }
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity)
             }
+        }
+    }
+
+    private func actionChip(_ title: String, action: @escaping () -> Void) -> some View {
+        ManiChip(title, action: action)
+    }
+
+    @ViewBuilder
+    private var pendingSection: some View {
+        if !pending.isEmpty {
+            GymSection("Pending months") {
+                ForEach(pending) { cycle in
+                    ManiBreakdownRow(label: DueReminder.label(cycle), value: viewModel.formatted(cycle.balance))
+                }
+            }
+        }
+    }
+
+    private func planSection(_ member: Member) -> some View {
+        VStack(alignment: .leading, spacing: ManiSpacing.sm) {
+            GymHeading("Plan")
+            ManiKeyValueSummary(rows: [
+                ManiKeyValue("Plan", planTitle(member)),
+                ManiKeyValue("Billing cycle", member.billingCycle.title),
+                ManiKeyValue("Cardio", viewModel.formatted(member.fee.cardio)),
+                ManiKeyValue("Strength", viewModel.formatted(member.fee.strength)),
+                ManiKeyValue("Personal training", viewModel.formatted(member.fee.personal)),
+                ManiKeyValue("Total per cycle", viewModel.formatted(member.fee.total))
+            ])
+        }
+    }
+
+    @ViewBuilder
+    private var historySection: some View {
+        if history.count > 1 {
+            GymSection("Plan history") {
+                ForEach(history.reversed()) { entry in
+                    ManiBreakdownRow(
+                        label: Self.monthText(entry.month),
+                        value: "\(entry.title) · \(viewModel.formatted(entry.fee.total))"
+                    )
+                }
+            }
+        }
+    }
+
+    private func footer(_ member: Member) -> some View {
+        VStack(spacing: ManiSpacing.xs) {
+            Button(member.status == .active ? "Deactivate member" : "Activate member") {
+                Task { await viewModel.setStatus(id: member.id, member.status == .active ? .inactive : .active) }
+            }
+            .font(.subheadline.weight(.semibold))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, ManiSpacing.sm)
+            Button("Delete member", role: .destructive) { showDeleteConfirm = true }
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, ManiSpacing.sm)
         }
     }
 
@@ -157,16 +205,6 @@ struct MemberDetailView: View {
         formatter.dateFormat = "MMM yyyy"
         formatter.timeZone = TimeZone(identifier: "UTC")
         return formatter.string(from: date)
-    }
-
-    private func row(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(.footnote)
-                .foregroundStyle(theme.base.textSecondary)
-            Text(value)
-                .foregroundStyle(theme.base.text)
-        }
     }
 
     /// Stored in UTC; shown in the device's time zone.
