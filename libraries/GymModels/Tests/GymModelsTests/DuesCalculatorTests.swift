@@ -50,3 +50,23 @@ private func member(cycle: BillingCycle = .monthly, total: Int = 1000) -> Member
     // Jan 1000 + Feb 1000 + Mar 1500
     #expect(DuesCalculator.charged(member: m, history: history, now: epoch(month: 3)) == 3500)
 }
+
+@Test func monthlyViewMarksOldestUnpaidFirst() {
+    let m = member()
+    let payment = Payment(gymId: "g", memberId: m.id, amount: 1500)
+    let months = DuesCalculator.monthly(member: m, history: [], payments: [payment], year: 2026, now: epoch(month: 3))
+    #expect(months[0].status == .paid)
+    #expect(months[1].status == .partial)
+    #expect(months[1].paid == 500)
+    #expect(months[2].status == .unpaid)
+    #expect(months[3].status == nil)
+}
+
+@Test func monthsInsideAQuarterShareTheCycleStatus() {
+    let m = member(cycle: .quarterly, total: 3000)
+    let months = DuesCalculator.monthly(member: m, history: [], payments: [], year: 2026, now: epoch(month: 2))
+    #expect(months[0].status == .unpaid)
+    #expect(months[2].status == .unpaid)
+    #expect(months[2].cycleStart == "2026-01")
+    #expect(months[3].status == nil)
+}

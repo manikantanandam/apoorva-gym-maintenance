@@ -34,23 +34,72 @@ public struct MemberDues: Hashable, Sendable {
     }
 }
 
+/// One month of a member's history. `status` is nil when nothing was charged for the month.
+public struct MonthDue: Identifiable, Hashable, Sendable {
+    /// "yyyy-MM" in UTC.
+    public var month: String
+    /// The charge of the cycle covering this month, and how much of it has been paid.
+    public var charged: Int
+    public var paid: Int
+    public var status: DueStatus?
+    /// The first month of the cycle covering this month. Differs from `month` inside quarterly, half-yearly and yearly cycles.
+    public var cycleStart: String?
+
+    public var id: String { month }
+}
+
 /// Works out dues from a member's join date, their plan history and their payments.
 ///
 /// A charge falls due at the start of each billing cycle, beginning with the joining month. Its amount is the fee in force
 /// that month (from `MemberPlanHistory`), so a later plan price change never alters a past charge.
 public enum DuesCalculator {
 
-    /// Total charged from the joining month up to and including the month of `now`.
-    public static func charged(member: Member, history: [MemberPlanHistory], now: Double) -> Int {
+    /// One billing cycle's charge: it starts at `start` (a month index) and covers `months` months.
+    struct Cycle {
+        var start: Int
+        var months: Int
+        var amount: Int
+    }
+
+    /// Every cycle from the joining month up to and including the month of `now`, oldest first.
+    static func cycles(member: Member, history: [MemberPlanHistory], now: Double) -> [Cycle] {
         let last = monthIndex(MemberPlanHistory.monthKey(for: now))
         var index = monthIndex(MemberPlanHistory.monthKey(for: member.joinedOn))
-        var total = 0
+        var result: [Cycle] = []
         while index <= last {
             let (cycle, fee) = terms(for: monthKey(index), member: member, history: history)
-            total += fee.total
+            result.append(Cycle(start: index, months: cycle.months, amount: fee.total))
             index += cycle.months
         }
-        return total
+        return result
+    }
+
+    /// Total charged from the joining month up to and including the month of `now`.
+    public static func charged(member: Member, history: [MemberPlanHistory], now: Double) -> Int {
+        cycles(member: member, history: history, now: now).reduce(0) { $0 + $1.amount }
+    }
+
+    /// The 12 months of `year`, each with whether it is paid. Payments are applied to the oldest charge first, so an
+    /// old unpaid month stays unpaid until enough has been paid to cover it. A month inside a multi-month cycle
+    /// shows that cycle's status. Months before joining or after the current cycle have no status.
+    public static func monthly(member: Member, history: [MemberPlanHistory], payments: [Payment], year: Int, now: Double) -> [MonthDue] {
+        let charges = cycles(member: member, history: history, now: now)
+        var remaining = payments.filter { !$0.isDeleted }.reduce(0) { $0 + $1.amount }
+        var settled: [(cycle: Cycle, paid: Int)] = []
+        for cycle in charges {
+            let applied = min(max(remaining, 0), cycle.amount)
+            remaining -= applied
+            settled.append((cycle, applied))
+        }
+        return (1...12).map { month in
+            let index = year * 12 + (month - 1)
+            let key = monthKey(index)
+            guard let found = settled.first(where: { index >= $0.cycle.start && index < $0.cycle.start + $0.cycle.months }) else {
+                return MonthDue(month: key, charged: 0, paid: 0, status: nil, cycleStart: nil)
+            }
+            let status: DueStatus = found.paid >= found.cycle.amount ? .paid : (found.paid > 0 ? .partial : .unpaid)
+            return MonthDue(month: key, charged: found.cycle.amount, paid: found.paid, status: status, cycleStart: monthKey(found.cycle.start))
+        }
     }
 
     public static func dues(member: Member, history: [MemberPlanHistory], payments: [Payment], now: Double) -> MemberDues {

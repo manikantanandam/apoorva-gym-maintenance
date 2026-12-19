@@ -29,6 +29,7 @@ struct MemberDetailView: View {
                         row("Joined", Self.dateText(member.joinedOn))
                         row("Plan", planTitle(member))
                         duesSection(member)
+                        MonthlyHistoryView(viewModel: viewModel.payments, member: member, refreshKey: payments.count)
                         row("Billing cycle", member.billingCycle.title)
                         row("Cardio", viewModel.formatted(member.fee.cardio))
                         row("Strength", viewModel.formatted(member.fee.strength))

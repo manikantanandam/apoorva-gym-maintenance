@@ -53,6 +53,16 @@ public final class PaymentsViewModel {
         try? await repository.dues(memberId: memberId)
     }
 
+    func monthlyDues(memberId: String, year: Int) async -> [MonthDue] {
+        do {
+            return try await repository.monthlyDues(memberId: memberId, year: year)
+        } catch {
+            logger.error("Loading monthly dues failed: \(error.localizedDescription)")
+            errorMessage = "Could not load the monthly history."
+            return []
+        }
+    }
+
     /// Returns true when the payment was saved, so the caller can dismiss its form.
     func addPayment(memberId: String, _ details: NewPayment) async -> Bool {
         do {
