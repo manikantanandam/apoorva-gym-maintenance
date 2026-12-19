@@ -30,7 +30,7 @@ public enum BillingCycle: String, Codable, Sendable, CaseIterable {
     }
 }
 
-/// What a member is charged each billing cycle, split by what they use. Integer paise.
+/// What a member is charged each billing cycle, split by what they use. Whole units of the gym's currency (`Gym.currency`).
 public struct MemberFee: Codable, Hashable, Sendable {
     public var cardio: Int
     public var strength: Int
@@ -45,7 +45,7 @@ public struct MemberFee: Codable, Hashable, Sendable {
     public var total: Int { cardio + strength + personal }
 }
 
-/// A gym member (the gym's customer). Dates are epoch seconds (UTC). Money is integer paise.
+/// A gym member (the gym's customer). Dates are epoch seconds (UTC). Money is whole units of the gym's currency (`Gym.currency`).
 public struct Member: Identifiable, Codable, Hashable, Sendable {
     public var id: String
     public var gymId: String

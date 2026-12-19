@@ -6,6 +6,7 @@ public struct MembersView: View {
     @Environment(\.maniTheme) var theme
     @State var viewModel: MembersViewModel
     @State var showingAdd = false
+    @State var selectedId: String?
 
     public init(viewModel: MembersViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -28,6 +29,11 @@ public struct MembersView: View {
         .sheet(isPresented: $showingAdd) {
             AddMemberView(viewModel: viewModel, isPresented: $showingAdd)
         }
+        .sheet(isPresented: Binding(get: { selectedId != nil }, set: { if !$0 { selectedId = nil } })) {
+            if let id = selectedId {
+                MemberDetailView(viewModel: viewModel, memberId: id, onClose: { selectedId = nil })
+            }
+        }
     }
 
     @ViewBuilder
@@ -44,7 +50,9 @@ public struct MembersView: View {
                         ManiListRow(
                             avatar: ManiAvatar(initials: member.initials),
                             title: member.name,
-                            subtitle: member.phone.isEmpty ? nil : member.phone
+                            subtitle: member.phone.isEmpty ? nil : member.phone,
+                            status: member.status == .inactive ? ("Inactive", .neutral) : nil,
+                            action: { selectedId = member.id }
                         )
                     }
                 }

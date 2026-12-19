@@ -29,6 +29,11 @@ enum SchemaMigrations {
                     try context.exec(sql: "ALTER TABLE \"\(table)\" ADD COLUMN \(name) \(type)")
                 }
             }
+        },
+        // v4: fees move from paise to whole rupees. Existing rows hold paise. Currency lives on the gym.
+        { context in
+            let table = Member.table.name
+            try context.exec(sql: "UPDATE \"\(table)\" SET cardioFee = cardioFee / 100, strengthFee = strengthFee / 100, personalFee = personalFee / 100")
         }
     ] }
 

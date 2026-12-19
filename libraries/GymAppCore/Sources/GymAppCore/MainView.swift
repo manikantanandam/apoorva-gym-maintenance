@@ -40,6 +40,7 @@ struct SignedInView: View {
             home(setup)
                 .tabItem { Label("Home", systemImage: "house") }
             ProfileView(account: account, onSignOut: { container.sessionViewModel.signOut() },
+                        gymSetup: setup,
                         makeDeveloperViewModel: { container.makeDeveloperSettingsViewModel() })
                 .tabItem { Label("Profile", systemImage: "person.crop.circle") }
         }
@@ -56,7 +57,7 @@ struct SignedInView: View {
         case .failed(let message):
             GymLoadFailedView(message: message, onRetry: { Task { await setup.load(for: account) } })
         case .ready(let gymIds):
-            MembersView(viewModel: container.membersViewModel(gymId: gymIds[0]))
+            MembersView(viewModel: container.membersViewModel(gymId: gymIds[0], currency: setup.currency))
         }
     }
 }

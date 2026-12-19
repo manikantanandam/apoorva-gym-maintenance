@@ -12,8 +12,12 @@ service cloud.firestore {
 
     match /gyms/{gymId} {
       allow create: if request.auth != null && request.resource.data.ownerUid == request.auth.uid;
-      allow read, update: if request.auth != null
+      allow read: if request.auth != null
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.assignedGymIds.hasAny([gymId]);
+      // Only the owner edits gym details, and ownership can't be handed over.
+      allow update: if request.auth != null
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerUid == resource.data.ownerUid;
       allow delete: if false;
 
       match /members/{memberId} {

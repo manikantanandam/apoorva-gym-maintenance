@@ -6,9 +6,10 @@ import GymServices
 public enum MemberError: Error, Equatable, Sendable {
     case nameRequired
     case invalidFee
+    case notFound
 }
 
-/// What the Add member form collects. Fees are per billing cycle, in paise.
+/// What the Add member form collects. Fees are per billing cycle, in whole rupees.
 public struct NewMember: Sendable {
     public var name: String
     public var phone: String
@@ -38,6 +39,11 @@ public protocol MemberRepositoryProtocol: Sendable {
     func members() async throws -> [Member]
     @discardableResult
     func addMember(_ details: NewMember) async throws -> Member
+    /// Replaces the editable fields of an existing member. Status and creation time are kept.
+    @discardableResult
+    func updateMember(id: String, _ details: NewMember) async throws -> Member
+    func setStatus(id: String, _ status: MemberStatus) async throws
+    /// Soft delete: the member is marked deleted, not removed.
     func deleteMember(id: String) async throws
 }
 
@@ -66,24 +72,56 @@ public final class MemberRepository: MemberRepositoryProtocol {
     }
 
     public func addMember(_ details: NewMember) async throws -> Member {
-        let trimmedName = details.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedName.isEmpty else { throw MemberError.nameRequired }
-        guard details.fee.cardio >= 0, details.fee.strength >= 0, details.fee.personal >= 0 else {
-            throw MemberError.invalidFee
-        }
-        let trimmedNotes = details.notes?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleaned = try validated(details)
         let member = Member(
             gymId: gymId,
-            name: trimmedName,
-            phone: details.phone.trimmingCharacters(in: .whitespacesAndNewlines),
-            joinedOn: details.joinedOn,
-            notes: (trimmedNotes?.isEmpty ?? true) ? nil : trimmedNotes,
-            billingCycle: details.billingCycle,
-            fee: details.fee
+            name: cleaned.name,
+            phone: cleaned.phone,
+            joinedOn: cleaned.joinedOn,
+            notes: cleaned.notes,
+            billingCycle: cleaned.billingCycle,
+            fee: cleaned.fee
         )
         try await storage.saveMember(member)
         sync.push(member)
         return member
+    }
+
+    public func updateMember(id: String, _ details: NewMember) async throws -> Member {
+        let cleaned = try validated(details)
+        guard var member = try await storage.getMember(id: id), !member.isDeleted else { throw MemberError.notFound }
+        member.name = cleaned.name
+        member.phone = cleaned.phone
+        member.joinedOn = cleaned.joinedOn
+        member.notes = cleaned.notes
+        member.billingCycle = cleaned.billingCycle
+        member.fee = cleaned.fee
+        member.updatedAt = Date().timeIntervalSince1970
+        try await storage.saveMember(member)
+        sync.push(member)
+        return member
+    }
+
+    public func setStatus(id: String, _ status: MemberStatus) async throws {
+        guard var member = try await storage.getMember(id: id), !member.isDeleted else { throw MemberError.notFound }
+        member.status = status
+        member.updatedAt = Date().timeIntervalSince1970
+        try await storage.saveMember(member)
+        sync.push(member)
+    }
+
+    /// Trims text and rejects a blank name or a negative fee. Blank notes become nil.
+    private func validated(_ details: NewMember) throws -> NewMember {
+        var cleaned = details
+        cleaned.name = details.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.name.isEmpty else { throw MemberError.nameRequired }
+        guard details.fee.cardio >= 0, details.fee.strength >= 0, details.fee.personal >= 0 else {
+            throw MemberError.invalidFee
+        }
+        cleaned.phone = details.phone.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedNotes = details.notes?.trimmingCharacters(in: .whitespacesAndNewlines)
+        cleaned.notes = (trimmedNotes?.isEmpty ?? true) ? nil : trimmedNotes
+        return cleaned
     }
 
     public func deleteMember(id: String) async throws {

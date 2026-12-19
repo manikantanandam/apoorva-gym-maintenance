@@ -25,7 +25,7 @@
 | NFR-1 | Works offline | Local SQLite is the source of truth |
 | NFR-2 | Staff phones share the same data | Background sync to Firestore |
 | NFR-3 | Access enforced per role | Firestore security rules, with the UI only hiding screens |
-| NFR-4 | Money is exact | Integer minor units (paise) |
+| NFR-4 | Money is exact | Whole rupees as integers, with a currency code where it matters |
 | NFR-5 | Payments can't be silently altered | Append-only, soft delete only |
 | NFR-6 | No personal data in analytics | Events carry no names, phones or amounts |
 | NFR-7 | iOS and Android from one codebase | Swift and SwiftUI through Skip |

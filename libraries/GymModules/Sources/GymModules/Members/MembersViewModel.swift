@@ -14,6 +14,8 @@ public final class MembersViewModel {
     public private(set) var isLoading = false
     public var errorMessage: String?
     public var searchText = ""
+    /// The gym's currency, set by the app shell from `Gym.currency`.
+    public var currency = "INR"
 
     private let repository: any MemberRepositoryProtocol
 
@@ -56,6 +58,43 @@ public final class MembersViewModel {
             errorMessage = "Could not save the member."
             return false
         }
+    }
+
+    func updateMember(id: String, _ details: NewMember) async -> Bool {
+        do {
+            try await repository.updateMember(id: id, details)
+            await load()
+            return true
+        } catch MemberError.nameRequired {
+            errorMessage = "Enter the member's name."
+            return false
+        } catch MemberError.invalidFee {
+            errorMessage = "Fees can't be negative."
+            return false
+        } catch {
+            logger.error("Updating member failed: \(error.localizedDescription)")
+            errorMessage = "Could not save the member."
+            return false
+        }
+    }
+
+    func setStatus(id: String, _ status: MemberStatus) async {
+        do {
+            try await repository.setStatus(id: id, status)
+            await load()
+        } catch {
+            logger.error("Changing member status failed: \(error.localizedDescription)")
+            errorMessage = "Could not update the member."
+        }
+    }
+
+    /// "₹500" for INR, "500 USD" for other codes.
+    func formatted(_ amount: Int) -> String {
+        currency == "INR" ? "₹\(amount)" : "\(amount) \(currency)"
+    }
+
+    func member(id: String) -> Member? {
+        members.first { $0.id == id }
     }
 
     public func deleteMember(id: String) async {

@@ -3,7 +3,7 @@
 Local SQLite via `skip-sql`. Every table has `id` (UUID string), `createdAt`, `updatedAt` and `deletedAt` (nullable, soft delete).
 Locally, rows keep an `gymId` column. In Firestore, tenancy is by path (`gyms/{gymId}/…`) and the field isn't stored on documents, as in Apoorva. See `docs/08-firestore-and-rules.md`.
 Staff are not a table of their own in Firestore: they are `users` linked to the gym through `gymMembership`. The Staff entity below describes that membership.
-Money is stored as integer minor units (paise). Dates are stored as epoch seconds.
+Money is stored as whole rupees (integers); the currency (ISO 4217, default "INR") is a gym setting, `gyms/{gymId}.currency`, so records never repeat it. Dates are stored as epoch seconds.
 
 ## Entities
 

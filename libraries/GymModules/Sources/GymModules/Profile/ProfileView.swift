@@ -9,10 +9,14 @@ public struct ProfileView: View {
     let account: AuthAccount
     let onSignOut: () -> Void
     let makeDeveloperViewModel: () -> DeveloperSettingsViewModel
+    let gymSetup: GymSetupViewModel
     @State var viewModel: DeveloperSettingsViewModel?
+    @State var showingGym = false
 
     public init(account: AuthAccount, onSignOut: @escaping () -> Void,
+                gymSetup: GymSetupViewModel,
                 makeDeveloperViewModel: @escaping () -> DeveloperSettingsViewModel) {
+        self.gymSetup = gymSetup
         self.account = account
         self.onSignOut = onSignOut
         self.makeDeveloperViewModel = makeDeveloperViewModel
@@ -25,6 +29,10 @@ public struct ProfileView: View {
                 VStack(alignment: .leading, spacing: ManiSpacing.md) {
                     row("Email", account.email ?? "")
                     row("Environment", FirebaseEnvironment.active.title)
+                    if let gym = gymSetup.gym {
+                        row("Gym", gym.name)
+                        ManiButton("Gym details") { showingGym = true }
+                    }
                     if FirebaseEnvironment.showsDeveloperTools {
                         ManiButton("Developer settings") { viewModel = makeDeveloperViewModel() }
                     }
@@ -37,6 +45,10 @@ public struct ProfileView: View {
             }
         }
         .background(theme.base.background.ignoresSafeArea())
+        .sheet(isPresented: $showingGym) {
+            GymDetailsView(viewModel: gymSetup, canEdit: gymSetup.gym?.ownerUid == account.uid,
+                           onClose: { showingGym = false })
+        }
         .sheet(isPresented: Binding(get: { viewModel != nil }, set: { if !$0 { viewModel = nil } })) {
             if let viewModel {
                 DeveloperSettingsView(viewModel: viewModel, onClose: { self.viewModel = nil })
