@@ -12,6 +12,9 @@ struct MemberDetailView: View {
     @State var showingEdit = false
     @State var showDeleteConfirm = false
     @State var history: [MemberPlanHistory] = []
+    @State var dues: MemberDues?
+    @State var payments: [Payment] = []
+    @State var showingPayment = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -25,6 +28,7 @@ struct MemberDetailView: View {
                         row("Phone", member.phone.isEmpty ? "-" : member.phone)
                         row("Joined", Self.dateText(member.joinedOn))
                         row("Plan", planTitle(member))
+                        duesSection(member)
                         row("Billing cycle", member.billingCycle.title)
                         row("Cardio", viewModel.formatted(member.fee.cardio))
                         row("Strength", viewModel.formatted(member.fee.strength))
@@ -52,7 +56,18 @@ struct MemberDetailView: View {
                     }
                     .padding(16)
                 }
-                .task(id: member.updatedAt) { history = await viewModel.planHistory(memberId: member.id) }
+                .task(id: member.updatedAt) {
+                    history = await viewModel.planHistory(memberId: member.id)
+                    await reloadDues()
+                }
+                .sheet(isPresented: $showingPayment, onDismiss: { Task { await reloadDues() } }) {
+                    RecordPaymentView(
+                        viewModel: viewModel.payments,
+                        memberId: member.id,
+                        suggestedAmount: max(dues?.balance ?? 0, 0),
+                        onClose: { showingPayment = false }
+                    )
+                }
                 .sheet(isPresented: $showingEdit) {
                     AddMemberView(viewModel: viewModel, isPresented: $showingEdit, editing: member)
                 }
@@ -71,6 +86,43 @@ struct MemberDetailView: View {
             }
         }
         .background(theme.base.background)
+    }
+
+    @ViewBuilder
+    private func duesSection(_ member: Member) -> some View {
+        if let dues {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Dues").font(.subheadline.weight(.semibold)).foregroundStyle(theme.base.text)
+                row("Balance", "\(viewModel.formatted(max(dues.balance, 0))) · \(dues.status.title)")
+                row("Charged so far", viewModel.formatted(dues.charged))
+                row("Paid", viewModel.formatted(dues.paid))
+                ManiButton("Record payment") { showingPayment = true }
+                ForEach(payments) { payment in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(viewModel.formatted(payment.amount)) · \(payment.mode.title)")
+                                .foregroundStyle(theme.base.text)
+                            Text(Self.dateText(payment.paidOn))
+                                .font(.footnote)
+                                .foregroundStyle(theme.base.textSecondary)
+                        }
+                        Spacer()
+                        Button("Delete", role: .destructive) {
+                            Task {
+                                await viewModel.payments.deletePayment(id: payment.id)
+                                await reloadDues()
+                            }
+                        }
+                        .font(.footnote)
+                    }
+                }
+            }
+        }
+    }
+
+    private func reloadDues() async {
+        dues = await viewModel.payments.dues(memberId: memberId)
+        payments = await viewModel.payments.payments(memberId: memberId)
     }
 
     /// The current plan's name; "Custom" when the fees were typed by hand.

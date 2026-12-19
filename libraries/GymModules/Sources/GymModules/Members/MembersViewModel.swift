@@ -16,17 +16,23 @@ public final class MembersViewModel {
     public var searchText = ""
     /// The gym's currency, set by the app shell from `Gym.currency`.
     public var currency = "INR" {
-        didSet { plans.currency = currency }
+        didSet {
+            plans.currency = currency
+            payments.currency = currency
+        }
     }
 
     /// The gym's fee plans, offered when adding a member.
     public let plans: PlansViewModel
+    /// Payments and dues, shown on the member detail screen and the Dues tab.
+    public let payments: PaymentsViewModel
 
     private let repository: any MemberRepositoryProtocol
 
-    public init(repository: any MemberRepositoryProtocol, plans: PlansViewModel) {
+    public init(repository: any MemberRepositoryProtocol, plans: PlansViewModel, payments: PaymentsViewModel) {
         self.repository = repository
         self.plans = plans
+        self.payments = payments
     }
 
     /// Members matching the search text by name or phone.

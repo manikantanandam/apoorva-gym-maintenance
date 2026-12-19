@@ -47,9 +47,13 @@ enum SchemaMigrations {
             if existing.isEmpty {
                 try context.exec(sql: "ALTER TABLE \"\(table)\" ADD COLUMN planId TEXT")
             }
+        },
+        // v7: payments.
+        { context in
+            try context.createTableIfNotExists(Payment.self)
         }
     ] }
 
     /// Every table this app owns, for "clear local data".
-    static let tables: [SQLTable] = [Member.table, MembershipPlan.table, MemberPlanHistory.table]
+    static let tables: [SQLTable] = [Member.table, MembershipPlan.table, MemberPlanHistory.table, Payment.table]
 }
