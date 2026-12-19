@@ -37,6 +37,8 @@ public protocol PaymentRepositoryProtocol: Sendable {
     /// Soft delete: payments are never edited. Fix a mistake by deleting it and adding a new one.
     func deletePayment(id: String) async throws
     func dues(memberId: String) async throws -> MemberDues
+    /// Which months still have something owing, with the amount for each. The breakdown behind `dues`.
+    func pendingMonths(memberId: String) async throws -> [PendingCycle]
     /// The 12 months of `year` for one member, showing which are paid.
     func monthlyDues(memberId: String, year: Int) async throws -> [MonthDue]
     /// Every member of the gym with their dues, largest balance first.
@@ -95,6 +97,15 @@ public final class PaymentRepository: PaymentRepositoryProtocol {
         let history = try await historyStorage.getHistory(memberId: memberId)
         let payments = try await storage.getPayments(memberId: memberId)
         return DuesCalculator.dues(member: member, history: history, payments: payments, now: Date().timeIntervalSince1970)
+    }
+
+    public func pendingMonths(memberId: String) async throws -> [PendingCycle] {
+        guard let member = try await memberStorage.getMember(id: memberId), !member.isDeleted else {
+            throw PaymentError.memberNotFound
+        }
+        let history = try await historyStorage.getHistory(memberId: memberId)
+        let payments = try await storage.getPayments(memberId: memberId)
+        return DuesCalculator.pending(member: member, history: history, payments: payments, now: Date().timeIntervalSince1970)
     }
 
     public func monthlyDues(memberId: String, year: Int) async throws -> [MonthDue] {

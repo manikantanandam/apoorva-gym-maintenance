@@ -24,6 +24,8 @@ public final class MembersViewModel {
 
     /// The gym's fee plans, offered when adding a member.
     public let plans: PlansViewModel
+    /// The gym's name, set by the app shell. Signs the reminder messages.
+    public var gymName = ""
     /// Payments and dues, shown on the member detail screen and the Dues tab.
     public let payments: PaymentsViewModel
 

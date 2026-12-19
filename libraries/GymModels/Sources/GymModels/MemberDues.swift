@@ -48,6 +48,18 @@ public struct MonthDue: Identifiable, Hashable, Sendable {
     public var id: String { month }
 }
 
+/// A billing cycle that is not fully paid. A monthly cycle is one month; longer cycles span `months` months.
+public struct PendingCycle: Identifiable, Hashable, Sendable {
+    /// First month of the cycle, "yyyy-MM" in UTC.
+    public var startMonth: String
+    public var months: Int
+    public var charged: Int
+    public var paid: Int
+
+    public var id: String { startMonth }
+    public var balance: Int { charged - paid }
+}
+
 /// Works out dues from a member's join date, their plan history and their payments.
 ///
 /// A charge falls due at the start of each billing cycle, beginning with the joining month. Its amount is the fee in force
@@ -79,18 +91,30 @@ public enum DuesCalculator {
         cycles(member: member, history: history, now: now).reduce(0) { $0 + $1.amount }
     }
 
-    /// The 12 months of `year`, each with whether it is paid. Payments are applied to the oldest charge first, so an
-    /// old unpaid month stays unpaid until enough has been paid to cover it. A month inside a multi-month cycle
-    /// shows that cycle's status. Months before joining or after the current cycle have no status.
-    public static func monthly(member: Member, history: [MemberPlanHistory], payments: [Payment], year: Int, now: Double) -> [MonthDue] {
-        let charges = cycles(member: member, history: history, now: now)
+    /// Each cycle with how much of it the payments cover. Payments go to the oldest charge first.
+    static func settle(member: Member, history: [MemberPlanHistory], payments: [Payment], now: Double) -> [(cycle: Cycle, paid: Int)] {
         var remaining = payments.filter { !$0.isDeleted }.reduce(0) { $0 + $1.amount }
         var settled: [(cycle: Cycle, paid: Int)] = []
-        for cycle in charges {
+        for cycle in cycles(member: member, history: history, now: now) {
             let applied = min(max(remaining, 0), cycle.amount)
             remaining -= applied
             settled.append((cycle, applied))
         }
+        return settled
+    }
+
+    /// Cycles that still have something owing, oldest first. This is the breakdown behind the lump-sum balance.
+    public static func pending(member: Member, history: [MemberPlanHistory], payments: [Payment], now: Double) -> [PendingCycle] {
+        settle(member: member, history: history, payments: payments, now: now)
+            .filter { $0.paid < $0.cycle.amount }
+            .map { PendingCycle(startMonth: monthKey($0.cycle.start), months: $0.cycle.months, charged: $0.cycle.amount, paid: $0.paid) }
+    }
+
+    /// The 12 months of `year`, each with whether it is paid. Payments are applied to the oldest charge first, so an
+    /// old unpaid month stays unpaid until enough has been paid to cover it. A month inside a multi-month cycle
+    /// shows that cycle's status. Months before joining or after the current cycle have no status.
+    public static func monthly(member: Member, history: [MemberPlanHistory], payments: [Payment], year: Int, now: Double) -> [MonthDue] {
+        let settled = settle(member: member, history: history, payments: payments, now: now)
         return (1...12).map { month in
             let index = year * 12 + (month - 1)
             let key = monthKey(index)

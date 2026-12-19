@@ -70,3 +70,12 @@ private func member(cycle: BillingCycle = .monthly, total: Int = 1000) -> Member
     #expect(months[2].cycleStart == "2026-01")
     #expect(months[3].status == nil)
 }
+
+@Test func pendingListsOnlyUnpaidMonths() {
+    let m = member()
+    let payment = Payment(gymId: "g", memberId: m.id, amount: 1400)
+    let pending = DuesCalculator.pending(member: m, history: [], payments: [payment], now: epoch(month: 3))
+    #expect(pending.map { $0.startMonth } == ["2026-02", "2026-03"])
+    #expect(pending[0].balance == 600)
+    #expect(pending[1].balance == 1000)
+}

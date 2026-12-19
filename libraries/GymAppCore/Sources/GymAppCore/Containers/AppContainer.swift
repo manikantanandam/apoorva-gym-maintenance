@@ -32,9 +32,10 @@ public final class AppContainer {
     private var membersViewModels: [String: MembersViewModel] = [:]
 
     /// One view model per gym, so switching tabs keeps the loaded list.
-    public func membersViewModel(gymId: String, currency: String) -> MembersViewModel {
+    public func membersViewModel(gymId: String, currency: String, gymName: String = "") -> MembersViewModel {
         if let existing = membersViewModels[gymId] {
             existing.currency = currency
+            existing.gymName = gymName
             return existing
         }
         let planStorage = MembershipPlanLocalStorage(database: database)
@@ -54,6 +55,7 @@ public final class AppContainer {
         let plansViewModel = PlansViewModel(repository: MembershipPlanRepository(storage: planStorage, gymId: gymId))
         let viewModel = MembersViewModel(repository: repository, plans: plansViewModel, payments: paymentsViewModel)
         viewModel.currency = currency
+        viewModel.gymName = gymName
         membersViewModels[gymId] = viewModel
         return viewModel
     }

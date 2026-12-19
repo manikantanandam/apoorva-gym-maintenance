@@ -53,7 +53,7 @@ struct SignedInView: View {
     @ViewBuilder
     private func dues(_ setup: GymSetupViewModel) -> some View {
         if case .ready(let gymIds) = setup.state {
-            let members = container.membersViewModel(gymId: gymIds[0], currency: setup.currency)
+            let members = container.membersViewModel(gymId: gymIds[0], currency: setup.currency, gymName: setup.gym?.name ?? "")
             DuesView(viewModel: members.payments, membersViewModel: members)
         } else {
             Text("Create or join a gym to see dues.").foregroundStyle(.secondary)
@@ -70,7 +70,7 @@ struct SignedInView: View {
         case .failed(let message):
             GymLoadFailedView(message: message, onRetry: { Task { await setup.load(for: account) } })
         case .ready(let gymIds):
-            MembersView(viewModel: container.membersViewModel(gymId: gymIds[0], currency: setup.currency))
+            MembersView(viewModel: container.membersViewModel(gymId: gymIds[0], currency: setup.currency, gymName: setup.gym?.name ?? ""))
         }
     }
 }

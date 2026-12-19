@@ -53,6 +53,10 @@ public final class PaymentsViewModel {
         try? await repository.dues(memberId: memberId)
     }
 
+    func pendingMonths(memberId: String) async -> [PendingCycle] {
+        (try? await repository.pendingMonths(memberId: memberId)) ?? []
+    }
+
     func monthlyDues(memberId: String, year: Int) async -> [MonthDue] {
         do {
             return try await repository.monthlyDues(memberId: memberId, year: year)
