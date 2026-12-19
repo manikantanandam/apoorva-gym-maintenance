@@ -34,7 +34,7 @@ flowchart TD
 | `libraries/Gym*` | Independent SwiftPM packages, one per layer above, each with its own tests. |
 | `docs/`, `site/` | These docs and the GitHub Pages site. |
 
-Only the Members slice exists so far: `Member` (GymModels), `MemberLocalStorage` over SQLite (GymStorage), `MemberRepository` (GymRepository), `MembersView` and `AddMemberView` (GymModules), wired in `GymAppCore/Containers/AppContainer.swift`. Until organization onboarding exists, every record uses the placeholder org id `local`.
+Only the Members slice exists so far: `Member` (GymModels), `MemberLocalStorage` over SQLite (GymStorage), `MemberRepository` (GymRepository), `MembersView` and `AddMemberView` (GymModules), wired in `GymAppCore/Containers/AppContainer.swift`. Until gym onboarding exists, every record uses the placeholder gym id `local`.
 
 ## Testing
 

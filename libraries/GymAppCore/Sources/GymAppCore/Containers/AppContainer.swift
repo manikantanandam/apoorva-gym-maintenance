@@ -11,8 +11,8 @@ private let logger = AppLogger(category: .storage)
 /// Composition root. Dependencies are built lazily and passed down; there are no singletons.
 @MainActor
 public final class AppContainer {
-    /// Placeholder until organization onboarding exists. Every record is scoped by this id.
-    public static let localOrgId = "local"
+    /// Placeholder until gym onboarding exists. Every record is scoped by this id.
+    public static let localGymId = "local"
 
     public lazy var database: GymDatabase = {
         let directory = NSSearchPathForDirectoriesInDomains(.documentDirectory, .userDomainMask, true).first ?? NSTemporaryDirectory()
@@ -32,7 +32,7 @@ public final class AppContainer {
 
     public lazy var memberRepository: any MemberRepositoryProtocol = MemberRepository(
         storage: MemberLocalStorage(database: database),
-        orgId: AppContainer.localOrgId
+        gymId: AppContainer.localGymId
     )
 
     public lazy var membersViewModel = MembersViewModel(repository: memberRepository)
@@ -44,8 +44,10 @@ public final class AppContainer {
         return FakeAuthService()
     }()
 
+    public lazy var userService: any UserServiceProtocol = FirebaseBootstrap.isConfigured ? UserService() : NoOpUserService()
+
     public lazy var sessionViewModel = SessionViewModel(authService: authService)
-    public lazy var loginViewModel = LoginViewModel(authService: authService)
+    public lazy var loginViewModel = LoginViewModel(authService: authService, userService: userService)
 
     public init() {
         FirebaseBootstrap.configureIfAvailable()

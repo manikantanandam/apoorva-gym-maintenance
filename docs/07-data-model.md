@@ -1,13 +1,13 @@
 # Data model (draft)
 
 Local SQLite via `skip-sql`. Every table has `id` (UUID string), `createdAt`, `updatedAt` and `deletedAt` (nullable, soft delete).
-Locally, rows keep an `orgId` column. In Firestore, tenancy is by path (`organizations/{orgId}/…`) and the field isn't stored on documents, as in Apoorva. See `docs/08-firestore-and-rules.md`.
-Staff are not a table of their own in Firestore: they are `users` linked to the org through `orgMembership`. The Staff entity below describes that membership.
+Locally, rows keep an `gymId` column. In Firestore, tenancy is by path (`gyms/{gymId}/…`) and the field isn't stored on documents, as in Apoorva. See `docs/08-firestore-and-rules.md`.
+Staff are not a table of their own in Firestore: they are `users` linked to the gym through `gymMembership`. The Staff entity below describes that membership.
 Money is stored as integer minor units (paise). Dates are stored as epoch seconds.
 
 ## Entities
 
-**Organization** (the gym; one row for now)
+**Gym** (one row for now)
 - name, ownerName, phone, currency
 
 **Member**

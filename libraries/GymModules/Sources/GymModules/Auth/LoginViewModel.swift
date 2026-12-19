@@ -1,7 +1,11 @@
 import Foundation
 import SkipFuse
 import Observation
+import GymModels
 import GymServices
+import ManiLogger
+
+private let logger = AppLogger(category: .auth)
 
 /// Email sign-in and registration. On success the session stream moves the app forward on its own.
 @MainActor
@@ -16,9 +20,11 @@ public final class LoginViewModel {
     var infoMessage: String?
 
     private let authService: AuthServicing
+    private let userService: UserServiceProtocol
 
-    public init(authService: AuthServicing) {
+    public init(authService: AuthServicing, userService: UserServiceProtocol) {
         self.authService = authService
+        self.userService = userService
     }
 
     var isEmailValid: Bool {
@@ -38,11 +44,23 @@ public final class LoginViewModel {
         let trimmedEmail = email.trimmingCharacters(in: .whitespaces)
         run {
             if self.isRegistering {
-                try await self.authService.register(name: self.name.trimmingCharacters(in: .whitespaces),
-                                                    email: trimmedEmail, password: self.password)
+                let trimmedName = self.name.trimmingCharacters(in: .whitespaces)
+                try await self.authService.register(name: trimmedName, email: trimmedEmail, password: self.password)
+                await self.createProfile(name: trimmedName)
             } else {
                 try await self.authService.login(email: trimmedEmail, password: self.password)
             }
+        }
+    }
+
+    /// The account already exists at this point, so a failed profile write is logged, not shown. It's a merge write,
+    /// so it can be repeated later.
+    private func createProfile(name: String) async {
+        guard let account = authService.currentAccount else { return }
+        do {
+            try await userService.createProfile(for: account, name: name, role: .standard)
+        } catch {
+            logger.error("Creating users/\(account.uid) failed: \(error.localizedDescription)")
         }
     }
 

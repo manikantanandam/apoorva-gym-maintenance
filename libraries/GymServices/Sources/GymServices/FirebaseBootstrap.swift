@@ -9,12 +9,21 @@ public enum FirebaseBootstrap {
         #if os(iOS) || os(macOS)
         // MainView can rebuild its container; configuring twice raises an exception.
         if FirebaseApp.app() == nil,
-           let path = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist"),
+           let path = Bundle.main.path(forResource: plistName, ofType: "plist"),
            let options = FirebaseOptions(contentsOfFile: path) {
             FirebaseApp.configure(options: options)
         }
         #endif
         // Android: the google-services Gradle plugin initialises Firebase itself when google-services.json exists.
+    }
+
+    /// Debug builds use the debug Firebase project; everything else uses production.
+    private static var plistName: String {
+        #if DEBUG
+        "GoogleService-Info-debug"
+        #else
+        "GoogleService-Info-production"
+        #endif
     }
 
     public static var isConfigured: Bool {

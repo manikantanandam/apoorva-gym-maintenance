@@ -5,7 +5,7 @@ import GymStorage
 
 private func makeRepository() throws -> MemberRepository {
     let database = try GymDatabase(filepath: ":memory:")
-    return MemberRepository(storage: MemberLocalStorage(database: database), orgId: "o")
+    return MemberRepository(storage: MemberLocalStorage(database: database), gymId: "o")
 }
 
 @Test func addMemberTrimsAndStores() async throws {

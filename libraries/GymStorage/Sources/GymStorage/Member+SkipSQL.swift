@@ -5,14 +5,14 @@ extension Member: @retroactive SQLCodable {
 
     public static var table: SQLTable {
         SQLTable(name: "Member", columns: [
-            idCol, orgIdCol, nameCol, phoneCol, joinedOnCol, notesCol, statusCol, createdAtCol, updatedAtCol, deletedAtCol
+            idCol, gymIdCol, nameCol, phoneCol, joinedOnCol, notesCol, statusCol, createdAtCol, updatedAtCol, deletedAtCol
         ])
     }
 
     public init(row: SQLRow, context: SQLContext) throws {
         self.init(
             id: try Self.idCol.textValueRequired(in: row),
-            orgId: try Self.orgIdCol.textValueRequired(in: row),
+            gymId: try Self.gymIdCol.textValueRequired(in: row),
             name: Self.nameCol.textValue(in: row) ?? "",
             phone: Self.phoneCol.textValue(in: row) ?? "",
             joinedOn: Self.joinedOnCol.realValue(in: row) ?? 0,
@@ -26,7 +26,7 @@ extension Member: @retroactive SQLCodable {
 
     public func encode(row: inout SkipSQLCore.SQLRow) throws {
         row[Self.idCol] = SQLValue(id)
-        row[Self.orgIdCol] = SQLValue(orgId)
+        row[Self.gymIdCol] = SQLValue(gymId)
         row[Self.nameCol] = SQLValue(name)
         row[Self.phoneCol] = SQLValue(phone)
         row[Self.joinedOnCol] = SQLValue(joinedOn)
@@ -38,7 +38,7 @@ extension Member: @retroactive SQLCodable {
     }
 
     public static let idCol = SQLColumn(name: "id", type: .text, primaryKey: true)
-    public static let orgIdCol = SQLColumn(name: "orgId", type: .text)
+    public static let gymIdCol = SQLColumn(name: "gymId", type: .text)
     public static let nameCol = SQLColumn(name: "name", type: .text)
     public static let phoneCol = SQLColumn(name: "phone", type: .text)
     public static let joinedOnCol = SQLColumn(name: "joinedOn", type: .real)

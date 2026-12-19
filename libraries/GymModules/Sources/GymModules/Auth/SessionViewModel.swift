@@ -20,14 +20,21 @@ public final class SessionViewModel {
 
     private let authService: AuthServicing
 
-    public init(authService: AuthServicing) {
+    /// Email verification is skipped for now; set to true to send unverified accounts to the verify screen.
+    private let requiresEmailVerification: Bool
+
+    public init(authService: AuthServicing, requiresEmailVerification: Bool = false) {
         self.authService = authService
+        self.requiresEmailVerification = requiresEmailVerification
     }
 
     public func observe() async {
         for await account in authService.accountStream {
             guard let account else { phase = .signedOut; continue }
-            phase = account.isEmailVerified ? .signedIn(account) : .needsEmailVerification(account)
+            phase = (account.isEmailVerified || !requiresEmailVerification) ? .signedIn(account) : .needsEmailVerification(account)
+            // The cached session outlives a server-side account deletion; a reload signs it out if the account is gone.
+            let service = authService
+            Task { _ = try? await service.reloadAccount() }
         }
     }
 

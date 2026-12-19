@@ -6,9 +6,9 @@
 - Phone OTP is deferred because it needs the paid Blaze plan.
 - Staff log out and log in to switch. There is no PIN switching on a shared device.
 
-## Organizations and users
+## Gyms and users
 
-Mirrors Apoorva: a user's `users/{uid}` document holds `assignedOrgs`, `selectedOrganization` and `orgMembership`. Staff join through an email invite at `invites/{orgId}_{email}`, matched by verified email. See [Firestore layout and rules](08-firestore-and-rules.md).
+Mirrors Apoorva: a user's `users/{uid}` document holds `assignedGyms`, `selectedGym` and `gymMembership`. Staff join through an email invite at `invites/{gymId}_{email}`, matched by verified email. See [Firestore layout and rules](08-firestore-and-rules.md).
 
 ## Roles and permissions
 
@@ -20,7 +20,7 @@ Mirrors Apoorva: a user's `users/{uid}` document holds `assignedOrgs`, `selected
 
 - Firestore security rules are the real enforcement. The UI hiding a screen is only convenience.
 - Apoorva has no enforcing rules yet, so this app must ship with them.
-- A user can't edit their own role or org membership. Test this in the Firebase emulator.
+- A user can't edit their own role or gym membership. Test this in the Firebase emulator.
 
 ## Data protection
 

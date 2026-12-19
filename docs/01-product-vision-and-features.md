@@ -27,7 +27,7 @@ A simple gym management app for small gym owners, sold later as a monthly subscr
 | Machines and service log | Simple list with service dates | Vendor tracking, cost reports |
 | Staff and roles | Yes (owner-configured permissions) | Per-staff overrides |
 | Personal training | Packages, enrollments, sessions | Trainer commission reports |
-| Auth and organizations | Email and password, email invites | Phone OTP (needs Blaze plan) |
+| Auth and gyms | Email and password, email invites | Phone OTP (needs Blaze plan) |
 
 ## Differentiator
 

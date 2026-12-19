@@ -93,8 +93,31 @@ public final class AuthService: AuthServicing {
     @discardableResult
     public func reloadAccount() async throws -> AuthAccount? {
         guard backend.currentUser != nil else { return nil }
-        try await backend.reloadUser()
+        do {
+            try await backend.reloadUser()
+        } catch {
+            // The account was deleted or disabled on the server; drop the cached session.
+            if Self.isAccountGone(error) {
+                try? backend.signOut()
+                return nil
+            }
+            throw error
+        }
         return Self.account(from: backend.currentUser)
+    }
+
+    static func isAccountGone(_ error: Error) -> Bool {
+        #if os(Android)
+        let description = String(describing: error)
+        return ["InvalidUserException", "USER_NOT_FOUND", "USER_DISABLED", "USER_TOKEN_EXPIRED"].contains(where: description.contains)
+        #else
+        let nsError = error as NSError
+        guard nsError.domain == AuthErrorDomain else { return false }
+        switch AuthErrorCode(rawValue: nsError.code) {
+        case .userNotFound, .userDisabled, .userTokenExpired, .invalidUserToken: return true
+        default: return false
+        }
+        #endif
     }
 
     public func sendPasswordReset(email: String) async throws {

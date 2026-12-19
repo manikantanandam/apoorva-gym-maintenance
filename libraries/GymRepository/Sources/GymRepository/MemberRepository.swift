@@ -16,15 +16,15 @@ public protocol MemberRepositoryProtocol: Sendable {
 /// Offline-first: reads and writes go to local SQLite. Firestore sync will be layered on later.
 public final class MemberRepository: MemberRepositoryProtocol {
     private let storage: any MemberStorageProtocol
-    private let orgId: String
+    private let gymId: String
 
-    public init(storage: any MemberStorageProtocol, orgId: String) {
+    public init(storage: any MemberStorageProtocol, gymId: String) {
         self.storage = storage
-        self.orgId = orgId
+        self.gymId = gymId
     }
 
     public func members() async throws -> [Member] {
-        try await storage.getMembers(orgId: orgId)
+        try await storage.getMembers(gymId: gymId)
     }
 
     public func addMember(name: String, phone: String, notes: String?) async throws -> Member {
@@ -32,7 +32,7 @@ public final class MemberRepository: MemberRepositoryProtocol {
         guard !trimmedName.isEmpty else { throw MemberError.nameRequired }
         let trimmedNotes = notes?.trimmingCharacters(in: .whitespacesAndNewlines)
         let member = Member(
-            orgId: orgId,
+            gymId: gymId,
             name: trimmedName,
             phone: phone.trimmingCharacters(in: .whitespacesAndNewlines),
             notes: (trimmedNotes?.isEmpty ?? true) ? nil : trimmedNotes

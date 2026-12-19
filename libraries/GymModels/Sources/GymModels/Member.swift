@@ -8,7 +8,7 @@ public enum MemberStatus: String, Codable, Sendable, CaseIterable {
 /// A gym member (the gym's customer). Dates are epoch seconds.
 public struct Member: Identifiable, Codable, Hashable, Sendable {
     public var id: String
-    public var orgId: String
+    public var gymId: String
     public var name: String
     public var phone: String
     public var joinedOn: Double
@@ -20,7 +20,7 @@ public struct Member: Identifiable, Codable, Hashable, Sendable {
 
     public init(
         id: String = UUID().uuidString,
-        orgId: String,
+        gymId: String,
         name: String,
         phone: String = "",
         joinedOn: Double = Date().timeIntervalSince1970,
@@ -31,7 +31,7 @@ public struct Member: Identifiable, Codable, Hashable, Sendable {
         deletedAt: Double? = nil
     ) {
         self.id = id
-        self.orgId = orgId
+        self.gymId = gymId
         self.name = name
         self.phone = phone
         self.joinedOn = joinedOn

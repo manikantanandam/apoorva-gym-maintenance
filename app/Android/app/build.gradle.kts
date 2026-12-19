@@ -4,6 +4,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.android.application)
     id("skip-build-plugin")
+    // Turns src/<buildType>/google-services.json into the resources FirebaseApp reads on Android.
+    id("com.google.gms.google-services") version "4.4.2" apply true
 }
 
 skip {
@@ -79,6 +81,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+        }
         release {
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true

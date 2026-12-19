@@ -3,7 +3,7 @@
 ## Roadmap (proposed, not scheduled)
 
 1. Scaffold the Skip project and the Gym packages, and create the new Firebase project.
-2. Auth and organizations: sign-up, register a gym, email invites, roles.
+2. Auth and gyms: sign-up, register a gym, email invites, roles.
 3. Members, plans, memberships and partial payments, with derived dues.
 4. Reminders and revenue reports.
 5. Machines and service log.
