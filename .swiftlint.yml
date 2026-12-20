@@ -6,6 +6,7 @@ included:
 excluded:
   - "**/.build"
   - "**/Tests"
+  - "**/Package.swift"
   - app/Android
   - app/Darwin
 
