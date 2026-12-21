@@ -391,3 +391,35 @@ private extension Array where Element == String {
     _ = try await f.members.updateMember(id: m.id, NewMember(name: "A", notes: "", joinedOn: m.joinedOn))
     #expect(try await f.members.members().first?.notes == nil)
 }
+
+// MARK: Split survives a reload, which is what the Edit form reads
+
+@Test func aFinalAmountSplitIsReadBackExactlyAsEntered() async throws {
+    let f = try Fixture()
+    let m = try await f.member()
+    let split = MemberFee(cardio: 250, strength: 0, personal: 1000)
+    _ = try await f.payments.addDiscount(memberId: m.id, NewDiscount(kind: .final, value: 1250, split: split, fromMonth: Fixture.month(-2)))
+    let loaded = try await f.payments.discounts(memberId: m.id)
+    #expect(loaded.count == 1 && loaded[0].split == split && loaded[0].value == 1250 && loaded[0].kind == .final)
+}
+
+@Test func editingADiscountKeepsTheSplitWhenResubmittedAndCanChangeIt() async throws {
+    let f = try Fixture()
+    let m = try await f.member()
+    let split = MemberFee(cardio: 100, strength: 200, personal: 300)
+    let d = try await f.payments.addDiscount(memberId: m.id, NewDiscount(kind: .final, value: 600, split: split, fromMonth: Fixture.month(-2)))
+    let again = try await f.payments.updateDiscount(id: d.id, NewDiscount(kind: .final, value: 600, split: split, fromMonth: Fixture.month(-2), note: "x"))
+    #expect(again.split == split)
+    let changed = MemberFee(cardio: 50, strength: 50, personal: 400)
+    _ = try await f.payments.updateDiscount(id: d.id, NewDiscount(kind: .final, value: 500, split: changed, fromMonth: Fixture.month(-2)))
+    #expect(try await f.payments.discounts(memberId: m.id).first?.split == changed)
+}
+
+@Test func switchingAnEditedDiscountToNoSplitClearsTheStoredSplit() async throws {
+    let f = try Fixture()
+    let m = try await f.member()
+    let d = try await f.payments.addDiscount(memberId: m.id, NewDiscount(kind: .final, value: 600, split: MemberFee(cardio: 100, strength: 200, personal: 300), fromMonth: Fixture.month(-2)))
+    _ = try await f.payments.updateDiscount(id: d.id, NewDiscount(kind: .final, value: 900, fromMonth: Fixture.month(-2)))
+    let loaded = try await f.payments.discounts(memberId: m.id)
+    #expect(loaded.first?.split == nil && loaded.first?.value == 900)
+}

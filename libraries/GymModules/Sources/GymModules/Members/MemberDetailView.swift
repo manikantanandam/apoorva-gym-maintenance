@@ -18,8 +18,7 @@ struct MemberDetailView: View {
     @State var showingPayment = false
     @State var showingPaymentHistory = false
     @State var discounts: [MemberDiscount] = []
-    @State var showingDiscountForm = false
-    @State var editingDiscount: MemberDiscount?
+    @State var discountSheet: DiscountSheet?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -58,9 +57,9 @@ struct MemberDetailView: View {
                 .sheet(isPresented: $showingPaymentHistory, onDismiss: { Task { await reloadDues() } }) {
                     PaymentHistoryView(viewModel: viewModel.payments, member: member, onClose: { showingPaymentHistory = false })
                 }
-                .sheet(isPresented: $showingDiscountForm, onDismiss: { Task { await reloadDues() } }) {
-                    DiscountFormView(viewModel: viewModel.payments, member: member, planTitle: planTitle(member), editing: editingDiscount,
-                                     onClose: { showingDiscountForm = false })
+                .sheet(item: $discountSheet, onDismiss: { Task { await reloadDues() } }) { sheet in
+                    DiscountFormView(viewModel: viewModel.payments, member: member, planTitle: planTitle(member), editing: sheet.discount,
+                                     onClose: { discountSheet = nil })
                 }
                 .sheet(isPresented: $showingEdit) {
                     AddMemberView(viewModel: viewModel, isPresented: $showingEdit, editing: member)
@@ -166,8 +165,7 @@ struct MemberDetailView: View {
                             Spacer()
                             HStack(spacing: ManiSpacing.sm) {
                                 ManiChip("Edit") {
-                                    editingDiscount = discount
-                                    showingDiscountForm = true
+                                    discountSheet = DiscountSheet(discount: discount)
                                 }
                                 ManiChip("Remove") {
                                     Task {
@@ -182,8 +180,7 @@ struct MemberDetailView: View {
                         Text(message).font(.footnote).foregroundStyle(theme.base.error)
                     }
                     ManiChip("Add discount") {
-                        editingDiscount = nil
-                        showingDiscountForm = true
+                        discountSheet = DiscountSheet(discount: nil)
                     }
                 }
             }
@@ -294,4 +291,10 @@ struct MemberDetailView: View {
         formatter.timeStyle = .none
         return formatter.string(from: Date(timeIntervalSince1970: epoch))
     }
+}
+
+/// What the discount form is opened for. Carrying the discount in the item means the form is built with it, never with a stale value.
+struct DiscountSheet: Identifiable {
+    let discount: MemberDiscount?
+    var id: String { discount?.id ?? "new" }
 }
