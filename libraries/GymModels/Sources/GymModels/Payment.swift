@@ -27,6 +27,8 @@ public struct Payment: Identifiable, Codable, Hashable, Sendable {
     public var paidOn: Double
     public var mode: PaymentMode
     public var note: String?
+    /// The receipt or bill number the owner wrote for this payment, or nil when none was given.
+    public var billNumber: String?
     /// The first month ("yyyy-MM", UTC) of the cycle this payment is for, or nil when it is not tied to a month.
     /// Several payments can share a month, which is how a month is paid in instalments.
     public var forMonth: String?
@@ -42,6 +44,7 @@ public struct Payment: Identifiable, Codable, Hashable, Sendable {
         paidOn: Double = Date().timeIntervalSince1970,
         mode: PaymentMode = .cash,
         note: String? = nil,
+        billNumber: String? = nil,
         forMonth: String? = nil,
         createdAt: Double = Date().timeIntervalSince1970,
         updatedAt: Double = Date().timeIntervalSince1970,
@@ -54,6 +57,7 @@ public struct Payment: Identifiable, Codable, Hashable, Sendable {
         self.paidOn = paidOn
         self.mode = mode
         self.note = note
+        self.billNumber = billNumber
         self.forMonth = forMonth
         self.createdAt = createdAt
         self.updatedAt = updatedAt

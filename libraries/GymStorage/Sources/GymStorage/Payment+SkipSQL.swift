@@ -5,7 +5,7 @@ extension Payment: @retroactive SQLCodable {
 
     public static var table: SQLTable {
         SQLTable(name: "Payment", columns: [
-            idCol, gymIdCol, memberIdCol, amountCol, paidOnCol, modeCol, noteCol, forMonthCol, createdAtCol, updatedAtCol, deletedAtCol
+            idCol, gymIdCol, memberIdCol, amountCol, paidOnCol, modeCol, noteCol, billNumberCol, forMonthCol, createdAtCol, updatedAtCol, deletedAtCol
         ])
     }
 
@@ -18,6 +18,7 @@ extension Payment: @retroactive SQLCodable {
             paidOn: Self.paidOnCol.realValue(in: row) ?? 0,
             mode: PaymentMode(rawValue: Self.modeCol.textValue(in: row) ?? "") ?? .cash,
             note: Self.noteCol.textValue(in: row),
+            billNumber: Self.billNumberCol.textValue(in: row),
             forMonth: Self.forMonthCol.textValue(in: row),
             createdAt: Self.createdAtCol.realValue(in: row) ?? 0,
             updatedAt: Self.updatedAtCol.realValue(in: row) ?? 0,
@@ -33,6 +34,7 @@ extension Payment: @retroactive SQLCodable {
         row[Self.paidOnCol] = SQLValue(paidOn)
         row[Self.modeCol] = SQLValue(mode.rawValue)
         row[Self.noteCol] = note.map { SQLValue($0) } ?? .null
+        row[Self.billNumberCol] = billNumber.map { SQLValue($0) } ?? .null
         row[Self.forMonthCol] = forMonth.map { SQLValue($0) } ?? .null
         row[Self.createdAtCol] = SQLValue(createdAt)
         row[Self.updatedAtCol] = SQLValue(updatedAt)
@@ -46,6 +48,7 @@ extension Payment: @retroactive SQLCodable {
     public static let paidOnCol = SQLColumn(name: "paidOn", type: .real)
     public static let modeCol = SQLColumn(name: "mode", type: .text)
     public static let noteCol = SQLColumn(name: "note", type: .text)
+    public static let billNumberCol = SQLColumn(name: "billNumber", type: .text)
     public static let forMonthCol = SQLColumn(name: "forMonth", type: .text)
     public static let createdAtCol = SQLColumn(name: "createdAt", type: .real)
     public static let updatedAtCol = SQLColumn(name: "updatedAt", type: .real)

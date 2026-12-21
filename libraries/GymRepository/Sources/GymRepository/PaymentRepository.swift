@@ -40,14 +40,16 @@ public struct NewPayment: Sendable {
     public var paidOn: Double
     public var mode: PaymentMode
     public var note: String?
+    public var billNumber: String?
     /// First month of the cycle this payment is for, or nil for an advance.
     public var forMonth: String?
 
-    public init(amount: Int, paidOn: Double = Date().timeIntervalSince1970, mode: PaymentMode = .cash, note: String? = nil, forMonth: String? = nil) {
+    public init(amount: Int, paidOn: Double = Date().timeIntervalSince1970, mode: PaymentMode = .cash, note: String? = nil, billNumber: String? = nil, forMonth: String? = nil) {
         self.amount = amount
         self.paidOn = paidOn
         self.mode = mode
         self.note = note
+        self.billNumber = billNumber
         self.forMonth = forMonth
     }
 }
@@ -132,6 +134,7 @@ public final class PaymentRepository: PaymentRepositoryProtocol {
             throw PaymentError.memberNotFound
         }
         let trimmedNote = details.note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedBill = details.billNumber?.trimmingCharacters(in: .whitespacesAndNewlines)
         let payment = Payment(
             gymId: gymId,
             memberId: member.id,
@@ -139,6 +142,7 @@ public final class PaymentRepository: PaymentRepositoryProtocol {
             paidOn: details.paidOn,
             mode: details.mode,
             note: (trimmedNote?.isEmpty ?? true) ? nil : trimmedNote,
+            billNumber: (trimmedBill?.isEmpty ?? true) ? nil : trimmedBill,
             forMonth: details.forMonth
         )
         try await storage.savePayment(payment)

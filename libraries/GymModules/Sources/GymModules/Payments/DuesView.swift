@@ -26,6 +26,8 @@ public struct DuesView: View {
     @State var sort: DuesSort = .balance
     /// Each owing member's unpaid cycles, oldest first, by member id.
     @State var pending: [String: [PendingCycle]] = [:]
+    /// Each owing member's most recent payment, by member id. Absent when they have never paid.
+    @State var lastPayment: [String: Payment] = [:]
 
     public init(viewModel: PaymentsViewModel, membersViewModel: MembersViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -129,6 +131,7 @@ public struct DuesView: View {
         let dues = row.dues
         let progress = dues.charged > 0 ? min(max(Double(dues.paid) / Double(dues.charged), 0), 1) : 0
         let tint = dues.status == .partial ? theme.base.warning : theme.base.error
+        let cycles = pending[row.member.id] ?? []
         return Button(action: { selectedId = row.member.id }) {
             ManiCard {
                 VStack(alignment: .leading, spacing: ManiSpacing.md) {
@@ -138,33 +141,33 @@ public struct DuesView: View {
                             Text(row.member.name)
                                 .font(theme.typography.body)
                                 .foregroundStyle(theme.base.text)
-                            ManiStatusBadge(dues.status == .partial ? "Partial" : "Unpaid",
-                                            kind: dues.status == .partial ? .warning : .error, size: .compact)
+                            HStack(spacing: ManiSpacing.xs) {
+                                ManiStatusBadge(dues.status == .partial ? "Partial" : "Unpaid",
+                                                kind: dues.status == .partial ? .warning : .error, size: .compact)
+                                if cycles.count > 1 {
+                                    ManiStatusBadge("\(cycles.count) cycles", kind: .neutral, size: .compact)
+                                }
+                            }
                         }
                         Spacer()
-                        VStack(alignment: .trailing, spacing: ManiSpacing.xs) {
-                            Text(viewModel.formatted(dues.balance))
-                                .font(theme.typography.kpiValue)
-                                .foregroundStyle(tint)
-                            Text("due")
-                                .font(theme.typography.secondary)
-                                .foregroundStyle(theme.base.textSecondary)
-                        }
-                    }
-                    ProgressView(value: progress)
-                        .tint(tint)
-                    HStack {
-                        Text("Paid \(viewModel.formatted(dues.paid)) of \(viewModel.formatted(dues.charged))")
-                            .font(theme.typography.secondary)
-                            .foregroundStyle(theme.base.textSecondary)
-                        Spacer()
-                        Text("\(Int(progress * 100))%")
-                            .font(theme.typography.secondary.monospacedDigit())
+                        Text(viewModel.formatted(dues.balance))
+                            .font(theme.typography.kpiValue)
                             .foregroundStyle(tint)
                     }
-                    if let cycles = pending[row.member.id], let first = cycles.first,
-                       let start = Self.cycleStart(first, joinedOn: row.member.joinedOn) {
-                        cycleFooter(member: row.member, cycles: cycles, start: start)
+                    VStack(alignment: .leading, spacing: ManiSpacing.xs) {
+                        progressBar(progress, tint: tint)
+                        HStack {
+                            Text("\(viewModel.formatted(dues.paid)) paid of \(viewModel.formatted(dues.charged))")
+                                .font(theme.typography.secondary)
+                                .foregroundStyle(theme.base.textSecondary)
+                            Spacer()
+                            Text("\(Int(progress * 100))%")
+                                .font(theme.typography.secondary.monospacedDigit())
+                                .foregroundStyle(tint)
+                        }
+                    }
+                    if let first = cycles.first, let start = Self.cycleStart(first, joinedOn: row.member.joinedOn) {
+                        cycleFooter(member: row.member, start: start, last: lastPayment[row.member.id])
                     }
                 }
             }
@@ -172,28 +175,34 @@ public struct DuesView: View {
         .buttonStyle(.plain)
     }
 
-    /// How the member is billed, which cycle the dues start from, and how long ago it began.
-    private func cycleFooter(member: Member, cycles: [PendingCycle], start: Date) -> some View {
+    /// A slim paid-so-far bar. Drawn by hand so it looks the same on iOS and Android.
+    private func progressBar(_ progress: Double, tint: Color) -> some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(theme.base.border)
+                Capsule().fill(tint).frame(width: max(proxy.size.width * progress, progress > 0 ? 6 : 0))
+            }
+        }
+        .frame(height: 6)
+    }
+
+    /// How the member is billed, how long the oldest unpaid cycle has been waiting, and the last payment.
+    private func cycleFooter(member: Member, start: Date, last: Payment?) -> some View {
         let days = max(Self.calendar.dateComponents([.day], from: start, to: Date()).day ?? 0, 0)
         let late: Color = days > 30 ? theme.base.error : (days > 7 ? theme.base.warning : theme.base.textSecondary)
         let joinDay = Self.calendar.component(.day, from: Date(timeIntervalSince1970: member.joinedOn))
         let daysText = days == 0 ? "Due today" : (days == 1 ? "1 day" : "\(days) days")
-        return VStack(alignment: .leading, spacing: ManiSpacing.sm) {
+        return VStack(alignment: .leading, spacing: ManiSpacing.md) {
             HStack(spacing: ManiSpacing.sm) {
-                IconView(.calendar, size: 14, color: theme.accent.accent)
-                Text("\(member.billingCycle.title) · \(Self.ordinal(joinDay)) of the month")
-                    .font(theme.typography.secondary)
-                    .foregroundStyle(theme.base.textSecondary)
-                Spacer()
-                if cycles.count > 1 {
-                    ManiStatusBadge("\(cycles.count) cycles", kind: .error, size: .tiny)
+                IconView(.clock, size: 16, color: late)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Pending from \(Self.dateText(start))")
+                        .font(theme.typography.body)
+                        .foregroundStyle(theme.base.text)
+                    Text("\(member.billingCycle.title) · \(Self.ordinal(joinDay)) \(Self.frequency(member.billingCycle))")
+                        .font(theme.typography.secondary)
+                        .foregroundStyle(theme.base.textSecondary)
                 }
-            }
-            Divider()
-            HStack(spacing: ManiSpacing.sm) {
-                Text("Pending from \(Self.dateText(start))")
-                    .font(theme.typography.secondary)
-                    .foregroundStyle(theme.base.text)
                 Spacer()
                 Text(daysText)
                     .font(theme.typography.secondary)
@@ -202,10 +211,34 @@ public struct DuesView: View {
                     .padding(.vertical, ManiSpacing.xs)
                     .background(late.opacity(0.12), in: Capsule())
             }
+            HStack(spacing: ManiSpacing.sm) {
+                IconView(.receipt, size: 16, color: theme.base.textSecondary)
+                Text(last.map { "Last paid \(Self.dateText(Date(timeIntervalSince1970: $0.paidOn)))" } ?? "No payments yet")
+                    .font(theme.typography.secondary)
+                    .foregroundStyle(theme.base.textSecondary)
+                Spacer()
+                if let bill = last?.billNumber {
+                    Text("Bill \(bill)")
+                        .font(theme.typography.secondary)
+                        .foregroundStyle(theme.accent.accent)
+                        .padding(.horizontal, ManiSpacing.sm)
+                        .padding(.vertical, ManiSpacing.xs)
+                        .background(theme.accent.accent.opacity(0.12), in: Capsule())
+                }
+            }
         }
         .padding(ManiSpacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(theme.base.background, in: RoundedRectangle(cornerRadius: theme.radii.chip))
+    }
+
+    /// "of the month", "of every 3 months", "of every 6 months", "of every year".
+    private static func frequency(_ cycle: BillingCycle) -> String {
+        switch cycle.months {
+        case 1: "of the month"
+        case 12: "of every year"
+        default: "of every \(cycle.months) months"
+        }
     }
 
     private static func ordinal(_ day: Int) -> String {
@@ -215,10 +248,14 @@ public struct DuesView: View {
 
     private func loadPending() async {
         var result: [String: [PendingCycle]] = [:]
+        var last: [String: Payment] = [:]
         for row in viewModel.owingRows {
             result[row.member.id] = await viewModel.pendingMonths(memberId: row.member.id)
+            let payments = await viewModel.payments(memberId: row.member.id)
+            last[row.member.id] = payments.filter { !$0.isDeleted }.max { $0.paidOn < $1.paidOn }
         }
         pending = result
+        lastPayment = last
     }
 
     /// Cycles run on the member's joining day of the month, in UTC like the stored month keys.

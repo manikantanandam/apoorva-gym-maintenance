@@ -90,7 +90,7 @@ struct PaymentHistoryView: View {
                             HStack {
                                 ManiListRow(
                                     title: viewModel.formatted(payment.amount),
-                                    subtitle: [dateLine(payment), payment.note].compactMap { $0 }.joined(separator: " · "),
+                                    subtitle: [dateLine(payment), payment.billNumber.map { "Bill \($0)" }, payment.note].compactMap { $0 }.joined(separator: " · "),
                                     value: payment.mode.title
                                 )
                                 Button {

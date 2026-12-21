@@ -20,6 +20,7 @@ struct RecordPaymentView: View {
     @State var amountEdited = false
     @State var paidOn = Date()
     @State var mode = PaymentMode.cash
+    @State var billNumber = ""
     @State var note = ""
     @State var isSaving = false
 
@@ -51,6 +52,7 @@ struct RecordPaymentView: View {
                         }
                         DatePicker("Paid on", selection: $paidOn, displayedComponents: .date)
                             .foregroundStyle(theme.base.text)
+                        ManiInputField(label: "Bill number", text: $billNumber, placeholder: "Optional")
                         ManiInputField(label: "Note", text: $note, placeholder: "Optional")
                     }
                     if let message = viewModel.errorMessage {
@@ -121,7 +123,7 @@ struct RecordPaymentView: View {
         }
         isSaving = true
         let details = PaymentSplitter.split(amount: value, across: selectedCycles).map { part in
-            NewPayment(amount: part.amount, paidOn: paidOn.timeIntervalSince1970, mode: mode, note: note, forMonth: part.month)
+            NewPayment(amount: part.amount, paidOn: paidOn.timeIntervalSince1970, mode: mode, note: note, billNumber: billNumber, forMonth: part.month)
         }
         let saved = await viewModel.addPayments(memberId: memberId, details)
         isSaving = false

@@ -67,6 +67,14 @@ enum SchemaMigrations {
         // v10: per-month bill adjustments.
         { context in
             try context.createTableIfNotExists(MemberBillAdjustment.self)
+        },
+        // v11: the bill number of a payment. Fresh installs already have it from v7.
+        { context in
+            let table = Payment.table.name
+            let existing = try context.selectAll(sql: "SELECT name FROM pragma_table_info('\(table)') WHERE name = 'billNumber'")
+            if existing.isEmpty {
+                try context.exec(sql: "ALTER TABLE \"\(table)\" ADD COLUMN billNumber TEXT")
+            }
         }
     ] }
 
