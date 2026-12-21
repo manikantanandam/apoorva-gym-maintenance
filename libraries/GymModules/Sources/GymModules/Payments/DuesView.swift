@@ -9,8 +9,8 @@ public struct DuesView: View {
     @State var viewModel: PaymentsViewModel
     let membersViewModel: MembersViewModel
     @State var selectedId: String?
-    /// The oldest unpaid cycle of each owing member, by member id.
-    @State var oldestPending: [String: PendingCycle] = [:]
+    /// Each owing member's unpaid cycles, oldest first, by member id.
+    @State var pending: [String: [PendingCycle]] = [:]
 
     public init(viewModel: PaymentsViewModel, membersViewModel: MembersViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -112,9 +112,13 @@ public struct DuesView: View {
                             .font(theme.typography.secondary)
                             .foregroundStyle(theme.base.textSecondary)
                         Spacer()
+                        Text("\(Int(progress * 100))%")
+                            .font(theme.typography.secondary.monospacedDigit())
+                            .foregroundStyle(tint)
                     }
-                    if let cycle = oldestPending[row.member.id], let start = Self.cycleStart(cycle, joinedOn: row.member.joinedOn) {
-                        cycleFooter(cycle: cycle, start: start)
+                    if let cycles = pending[row.member.id], let first = cycles.first,
+                       let start = Self.cycleStart(first, joinedOn: row.member.joinedOn) {
+                        cycleFooter(member: row.member, cycles: cycles, start: start)
                     }
                 }
             }
@@ -122,32 +126,53 @@ public struct DuesView: View {
         .buttonStyle(.plain)
     }
 
-    /// The oldest unpaid cycle's start date and how long ago it began, coloured by how late it is.
-    private func cycleFooter(cycle: PendingCycle, start: Date) -> some View {
+    /// How the member is billed, which cycle the dues start from, and how long ago it began.
+    private func cycleFooter(member: Member, cycles: [PendingCycle], start: Date) -> some View {
         let days = max(Self.calendar.dateComponents([.day], from: start, to: Date()).day ?? 0, 0)
         let late: Color = days > 30 ? theme.base.error : (days > 7 ? theme.base.warning : theme.base.textSecondary)
-        let length = cycle.months > 1 ? " · \(cycle.months) months" : ""
-        return HStack(spacing: ManiSpacing.sm) {
-            IconView(.calendar, size: 14, color: theme.base.textSecondary)
-            Text("Cycle \(Self.dateText(start))\(length)")
-                .font(theme.typography.secondary)
-                .foregroundStyle(theme.base.textSecondary)
-            Spacer()
-            Text(days == 0 ? "Due today" : (days == 1 ? "1 day passed" : "\(days) days passed"))
-                .font(theme.typography.secondary)
-                .foregroundStyle(late)
+        let joinDay = Self.calendar.component(.day, from: Date(timeIntervalSince1970: member.joinedOn))
+        let daysText = days == 0 ? "Due today" : (days == 1 ? "1 day" : "\(days) days")
+        return VStack(alignment: .leading, spacing: ManiSpacing.sm) {
+            HStack(spacing: ManiSpacing.sm) {
+                IconView(.calendar, size: 14, color: theme.accent.accent)
+                Text("\(member.billingCycle.title) · \(Self.ordinal(joinDay)) of the month")
+                    .font(theme.typography.secondary)
+                    .foregroundStyle(theme.base.textSecondary)
+                Spacer()
+                if cycles.count > 1 {
+                    ManiStatusBadge("\(cycles.count) cycles", kind: .error, size: .tiny)
+                }
+            }
+            Divider()
+            HStack(spacing: ManiSpacing.sm) {
+                Text("Pending from \(Self.dateText(start))")
+                    .font(theme.typography.secondary)
+                    .foregroundStyle(theme.base.text)
+                Spacer()
+                Text(daysText)
+                    .font(theme.typography.secondary)
+                    .foregroundStyle(late)
+                    .padding(.horizontal, ManiSpacing.sm)
+                    .padding(.vertical, ManiSpacing.xs)
+                    .background(late.opacity(0.12), in: Capsule())
+            }
         }
-        .padding(.top, ManiSpacing.sm)
+        .padding(ManiSpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(theme.base.background, in: RoundedRectangle(cornerRadius: theme.radii.chip))
+    }
+
+    private static func ordinal(_ day: Int) -> String {
+        let suffix = (11...13).contains(day % 100) ? "th" : (day % 10 == 1 ? "st" : (day % 10 == 2 ? "nd" : (day % 10 == 3 ? "rd" : "th")))
+        return "\(day)\(suffix)"
     }
 
     private func loadPending() async {
-        var result: [String: PendingCycle] = [:]
+        var result: [String: [PendingCycle]] = [:]
         for row in viewModel.owingRows {
-            if let first = await viewModel.pendingMonths(memberId: row.member.id).first {
-                result[row.member.id] = first
-            }
+            result[row.member.id] = await viewModel.pendingMonths(memberId: row.member.id)
         }
-        oldestPending = result
+        pending = result
     }
 
     /// Cycles run on the member's joining day of the month, in UTC like the stored month keys.
@@ -169,7 +194,7 @@ public struct DuesView: View {
 
     private static func dateText(_ date: Date) -> String {
         let formatter = DateFormatter()
-        formatter.dateFormat = "d MMM yyyy"
+        formatter.dateFormat = "d MMM yy"
         formatter.timeZone = calendar.timeZone
         return formatter.string(from: date)
     }
