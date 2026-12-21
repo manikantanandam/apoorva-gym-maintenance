@@ -162,7 +162,11 @@ public struct DuesView: View {
                                 .foregroundStyle(theme.base.textSecondary)
                             Spacer()
                             Text("\(Int(progress * 100))%")
+                                #if os(Android)
+                                .font(theme.typography.secondary)
+                                #else
                                 .font(theme.typography.secondary.monospacedDigit())
+                                #endif
                                 .foregroundStyle(tint)
                         }
                     }
