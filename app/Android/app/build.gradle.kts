@@ -5,10 +5,17 @@ plugins {
     alias(libs.plugins.android.application)
     id("skip-build-plugin")
     // Turns src/<buildType>/google-services.json into the resources FirebaseApp reads on Android.
-    id("com.google.gms.google-services") version "4.4.2" apply true
+    id("com.google.gms.google-services") version "4.4.2" apply false
 }
 
 skip {
+}
+
+// Only apply the google-services plugin when google-services.json exists (CI writes it from the
+// GOOGLE_SERVICE_JSON_B64 secret). Applying it unconditionally fails the build when the file is
+// missing; without it FirebaseBootstrap falls back to FakeAuthService.
+if (file("google-services.json").exists() || file("src/release/google-services.json").exists() || file("src/debug/google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
 }
 
 kotlin {
