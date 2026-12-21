@@ -53,6 +53,8 @@ public final class AppContainer {
             storage: PaymentLocalStorage(database: database),
             memberStorage: MemberLocalStorage(database: database),
             historyStorage: MemberPlanHistoryLocalStorage(database: database),
+            discountStorage: MemberDiscountLocalStorage(database: database),
+            adjustmentStorage: MemberBillAdjustmentLocalStorage(database: database),
             gymId: gymId
         )
         let paymentsViewModel = PaymentsViewModel(repository: paymentRepository)

@@ -9,6 +9,8 @@ struct MonthlyHistoryView: View {
     let member: Member
     /// Changes whenever payments change, so the list reloads.
     let refreshKey: Int
+    /// Called when a month with a bill is tapped, to edit that bill.
+    var onSelect: ((MonthDue) -> Void)?
 
     @State var year = Calendar.current.component(.year, from: Date())
     @State var months: [MonthDue] = []
@@ -33,7 +35,11 @@ struct MonthlyHistoryView: View {
                     }
                 }
             }
+            if onSelect != nil {
+                Text("Tap a month to correct its bill.").font(.footnote).foregroundStyle(theme.base.textSecondary)
+            }
             ForEach(months) { month in
+                Button { if month.status != nil { onSelect?(month) } } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(Self.title(month.month)).foregroundStyle(theme.base.text)
@@ -48,6 +54,7 @@ struct MonthlyHistoryView: View {
                         Text("-").foregroundStyle(theme.base.textSecondary)
                     }
                 }
+                }
             }
         }
         .task(id: "\(year)-\(refreshKey)") {
@@ -61,6 +68,8 @@ struct MonthlyHistoryView: View {
         var parts: [String] = []
         if status == .partial { parts.append("\(viewModel.formatted(month.paid)) of \(viewModel.formatted(month.charged))") }
         if status == .unpaid { parts.append(viewModel.formatted(month.charged)) }
+        if month.isAdjusted { parts.append("Adjusted") }
+        if month.discount > 0 { parts.append("\(viewModel.formatted(month.discount)) discount") }
         if let start = month.cycleStart, start != month.month { parts.append("cycle from \(Self.title(start))") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

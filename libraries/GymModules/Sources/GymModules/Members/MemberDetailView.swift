@@ -17,6 +17,10 @@ struct MemberDetailView: View {
     @State var pending: [PendingCycle] = []
     @State var showingPayment = false
     @State var showingPaymentHistory = false
+    @State var discounts: [MemberDiscount] = []
+    @State var showingDiscountForm = false
+    @State var resumingDiscount: MemberDiscount?
+    @State var endingDiscount: MemberDiscount?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -32,6 +36,7 @@ struct MemberDetailView: View {
                         duesTiles
                         actions(member)
                         pendingSection
+                        discountsSection
                         planSection(member)
                         historySection
                         if let notes = member.notes {
@@ -53,6 +58,16 @@ struct MemberDetailView: View {
                 }
                 .sheet(isPresented: $showingPaymentHistory, onDismiss: { Task { await reloadDues() } }) {
                     PaymentHistoryView(viewModel: viewModel.payments, member: member, onClose: { showingPaymentHistory = false })
+                }
+                .sheet(isPresented: $showingDiscountForm, onDismiss: { Task { await reloadDues() } }) {
+                    DiscountFormView(viewModel: viewModel.payments, memberId: member.id, resuming: resumingDiscount,
+                                     onClose: { showingDiscountForm = false })
+                }
+                .sheet(isPresented: Binding(get: { endingDiscount != nil }, set: { if !$0 { endingDiscount = nil } }),
+                       onDismiss: { Task { await reloadDues() } }) {
+                    if let discount = endingDiscount {
+                        EndDiscountView(viewModel: viewModel.payments, discount: discount, onClose: { endingDiscount = nil })
+                    }
                 }
                 .sheet(isPresented: $showingEdit) {
                     AddMemberView(viewModel: viewModel, isPresented: $showingEdit, editing: member)
@@ -133,6 +148,50 @@ struct MemberDetailView: View {
         }
     }
 
+    /// Discount runs, newest first. A running one can be ended; an ended one can be resumed as a new run.
+    private var discountsSection: some View {
+        VStack(alignment: .leading, spacing: ManiSpacing.sm) {
+            GymHeading("Discounts")
+            ManiCard {
+                VStack(alignment: .leading, spacing: ManiSpacing.md) {
+                    if discounts.isEmpty {
+                        Text("No discounts. Add one for a run of months.").foregroundStyle(theme.base.textSecondary)
+                    }
+                    ForEach(discounts.reversed()) { discount in
+                        HStack(alignment: .top) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(discount.label(currency: viewModel.currency)).foregroundStyle(theme.base.text)
+                                Text(range(discount)).font(.footnote).foregroundStyle(theme.base.textSecondary)
+                                if let note = discount.note {
+                                    Text(note).font(.footnote).foregroundStyle(theme.base.textSecondary)
+                                }
+                            }
+                            Spacer()
+                            if discount.toMonth == nil {
+                                ManiChip("End") { endingDiscount = discount }
+                            } else {
+                                ManiChip("Resume") {
+                                    resumingDiscount = discount
+                                    showingDiscountForm = true
+                                }
+                            }
+                        }
+                    }
+                    ManiChip("Add discount") {
+                        resumingDiscount = nil
+                        showingDiscountForm = true
+                    }
+                }
+            }
+        }
+    }
+
+    /// "Jan 2026 - Mar 2026", or "Jan 2026 onwards" while it is still running.
+    private func range(_ discount: MemberDiscount) -> String {
+        guard let to = discount.toMonth else { return "\(Self.monthText(discount.fromMonth)) onwards" }
+        return "\(Self.monthText(discount.fromMonth)) - \(Self.monthText(to))"
+    }
+
     private func planSection(_ member: Member) -> some View {
         VStack(alignment: .leading, spacing: ManiSpacing.sm) {
             GymHeading("Plan")
@@ -187,6 +246,7 @@ struct MemberDetailView: View {
     private func reloadDues() async {
         dues = await viewModel.payments.dues(memberId: memberId)
         pending = await viewModel.payments.pendingMonths(memberId: memberId)
+        discounts = await viewModel.payments.discounts(memberId: memberId)
     }
 
     /// The current plan's name; "Custom" when the fees were typed by hand.

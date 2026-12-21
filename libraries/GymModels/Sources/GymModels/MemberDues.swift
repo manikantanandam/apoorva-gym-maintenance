@@ -44,6 +44,10 @@ public struct MonthDue: Identifiable, Hashable, Sendable {
     public var status: DueStatus?
     /// The first month of the cycle covering this month. Differs from `month` inside quarterly, half-yearly and yearly cycles.
     public var cycleStart: String?
+    /// What a discount took off the cycle covering this month.
+    public var discount: Int = 0
+    /// True when a bill adjustment changed the fee for the cycle covering this month.
+    public var isAdjusted: Bool = false
 
     public var id: String { month }
 }
@@ -78,30 +82,56 @@ public enum DuesCalculator {
         var start: Int
         var months: Int
         var amount: Int
+        var fee: MemberFee
+        /// How much the member's discounts took off this cycle.
+        var discount: Int
+        /// True when a bill adjustment replaced the plan's fee for this cycle.
+        var adjusted: Bool
+        /// What the plan charges for the cycle, before any adjustment or discount.
+        var planFee: MemberFee
     }
 
     /// Every cycle from the joining month up to and including the month of `now`, oldest first.
-    static func cycles(member: Member, history: [MemberPlanHistory], now: Double) -> [Cycle] {
+    static func cycles(member: Member, history: [MemberPlanHistory], discounts: [MemberDiscount] = [], adjustments: [MemberBillAdjustment] = [], now: Double) -> [Cycle] {
         let last = monthIndex(MemberPlanHistory.monthKey(for: now))
         var index = monthIndex(MemberPlanHistory.monthKey(for: member.joinedOn))
         var result: [Cycle] = []
         while index <= last {
-            let (cycle, fee) = terms(for: monthKey(index), member: member, history: history)
-            result.append(Cycle(start: index, months: cycle.months, amount: fee.total))
+            let key = monthKey(index)
+            let (cycle, planFee) = terms(for: key, member: member, history: history)
+            let adjustment = adjustments.first { !$0.isDeleted && $0.month == key }
+            let gross = adjustment?.fee ?? planFee
+            // Discounts that cover the month the cycle starts come off together, never below zero. The cut is shared
+            // across the services in proportion to their fees, so the service report stays consistent.
+            let off = min(gross.total, discounts.filter { $0.covers(month: key) }.reduce(0) { $0 + $1.amountOff(gross.total) })
+            let cut = share(of: off, fee: gross)
+            let net = MemberFee(cardio: gross.cardio - cut.cardio, strength: gross.strength - cut.strength, personal: gross.personal - cut.personal)
+            result.append(Cycle(start: index, months: cycle.months, amount: net.total, fee: net, discount: off, adjusted: adjustment != nil, planFee: planFee))
             index += cycle.months
         }
         return result
     }
 
     /// Total charged from the joining month up to and including the month of `now`.
-    public static func charged(member: Member, history: [MemberPlanHistory], now: Double) -> Int {
-        cycles(member: member, history: history, now: now).reduce(0) { $0 + $1.amount }
+    public static func charged(member: Member, history: [MemberPlanHistory], discounts: [MemberDiscount] = [], adjustments: [MemberBillAdjustment] = [], now: Double) -> Int {
+        cycles(member: member, history: history, discounts: discounts, adjustments: adjustments, now: now).reduce(0) { $0 + $1.amount }
+    }
+
+    /// The cycle covering `month` with what the plan charges for it, for editing that bill. Nil when no bill exists
+    /// for the month (before joining, or after the current cycle).
+    public static func billTerms(member: Member, history: [MemberPlanHistory], adjustments: [MemberBillAdjustment], month: String, now: Double) -> BillTerms? {
+        let index = monthIndex(month)
+        guard let cycle = cycles(member: member, history: history, adjustments: adjustments, now: now)
+            .first(where: { index >= $0.start && index < $0.start + $0.months }) else { return nil }
+        let start = monthKey(cycle.start)
+        return BillTerms(cycleStart: start, months: cycle.months, planFee: cycle.planFee,
+                         adjustment: adjustments.first { !$0.isDeleted && $0.month == start })
     }
 
     /// Each cycle with how much of it the payments cover. A payment tagged with a month goes to the cycle covering
     /// that month first. Whatever is untagged, or more than its month needed, then goes to the oldest unpaid cycle.
-    static func settle(member: Member, history: [MemberPlanHistory], payments: [Payment], now: Double) -> [(cycle: Cycle, paid: Int)] {
-        let all = cycles(member: member, history: history, now: now)
+    static func settle(member: Member, history: [MemberPlanHistory], discounts: [MemberDiscount] = [], adjustments: [MemberBillAdjustment] = [], payments: [Payment], now: Double) -> [(cycle: Cycle, paid: Int)] {
+        let all = cycles(member: member, history: history, discounts: discounts, adjustments: adjustments, now: now)
         var paid = Array(repeating: 0, count: all.count)
         var pool = 0
         for payment in payments where !payment.isDeleted {
@@ -122,9 +152,28 @@ public enum DuesCalculator {
         return all.indices.map { (all[$0], paid[$0]) }
     }
 
+    /// Each cycle's charge and payment split by service. A payment is shared across cardio, strength and personal
+    /// training in the same proportion as the fees, so a part payment is part of each. Any rounding left over goes
+    /// to the last service with a fee.
+    static func settleByCategory(member: Member, history: [MemberPlanHistory], discounts: [MemberDiscount] = [], adjustments: [MemberBillAdjustment] = [], payments: [Payment], now: Double) -> [(start: Int, charged: MemberFee, paid: MemberFee)] {
+        settle(member: member, history: history, discounts: discounts, adjustments: adjustments, payments: payments, now: now).map { item in
+            let fee = item.cycle.fee
+            return (item.cycle.start, fee, share(of: item.paid, fee: fee))
+        }
+    }
+
+    private static func share(of paid: Int, fee: MemberFee) -> MemberFee {
+        guard fee.total > 0, paid > 0 else { return MemberFee() }
+        var parts = [fee.cardio * paid / fee.total, fee.strength * paid / fee.total, fee.personal * paid / fee.total]
+        let leftover = paid - parts.reduce(0, +)
+        let amounts = [fee.cardio, fee.strength, fee.personal]
+        if leftover > 0, let last = amounts.lastIndex(where: { $0 > 0 }) { parts[last] += leftover }
+        return MemberFee(cardio: parts[0], strength: parts[1], personal: parts[2])
+    }
+
     /// Cycles that still have something owing, oldest first. This is the breakdown behind the lump-sum balance.
-    public static func pending(member: Member, history: [MemberPlanHistory], payments: [Payment], now: Double) -> [PendingCycle] {
-        settle(member: member, history: history, payments: payments, now: now)
+    public static func pending(member: Member, history: [MemberPlanHistory], discounts: [MemberDiscount] = [], adjustments: [MemberBillAdjustment] = [], payments: [Payment], now: Double) -> [PendingCycle] {
+        settle(member: member, history: history, discounts: discounts, adjustments: adjustments, payments: payments, now: now)
             .filter { $0.paid < $0.cycle.amount }
             .map { PendingCycle(startMonth: monthKey($0.cycle.start), months: $0.cycle.months, charged: $0.cycle.amount, paid: $0.paid) }
     }
@@ -132,8 +181,8 @@ public enum DuesCalculator {
     /// The 12 months of `year`, each with whether it is paid. Payments are applied to the oldest charge first, so an
     /// old unpaid month stays unpaid until enough has been paid to cover it. A month inside a multi-month cycle
     /// shows that cycle's status. Months before joining or after the current cycle have no status.
-    public static func monthly(member: Member, history: [MemberPlanHistory], payments: [Payment], year: Int, now: Double) -> [MonthDue] {
-        let settled = settle(member: member, history: history, payments: payments, now: now)
+    public static func monthly(member: Member, history: [MemberPlanHistory], discounts: [MemberDiscount] = [], adjustments: [MemberBillAdjustment] = [], payments: [Payment], year: Int, now: Double) -> [MonthDue] {
+        let settled = settle(member: member, history: history, discounts: discounts, adjustments: adjustments, payments: payments, now: now)
         return (1...12).map { month in
             let index = year * 12 + (month - 1)
             let key = monthKey(index)
@@ -141,13 +190,13 @@ public enum DuesCalculator {
                 return MonthDue(month: key, charged: 0, paid: 0, status: nil, cycleStart: nil)
             }
             let status: DueStatus = found.paid >= found.cycle.amount ? .paid : (found.paid > 0 ? .partial : .unpaid)
-            return MonthDue(month: key, charged: found.cycle.amount, paid: found.paid, status: status, cycleStart: monthKey(found.cycle.start))
+            return MonthDue(month: key, charged: found.cycle.amount, paid: found.paid, status: status, cycleStart: monthKey(found.cycle.start), discount: found.cycle.discount, isAdjusted: found.cycle.adjusted)
         }
     }
 
-    public static func dues(member: Member, history: [MemberPlanHistory], payments: [Payment], now: Double) -> MemberDues {
+    public static func dues(member: Member, history: [MemberPlanHistory], discounts: [MemberDiscount] = [], adjustments: [MemberBillAdjustment] = [], payments: [Payment], now: Double) -> MemberDues {
         let paid = payments.filter { !$0.isDeleted }.reduce(0) { $0 + $1.amount }
-        return MemberDues(memberId: member.id, charged: charged(member: member, history: history, now: now), paid: paid)
+        return MemberDues(memberId: member.id, charged: charged(member: member, history: history, discounts: discounts, adjustments: adjustments, now: now), paid: paid)
     }
 
     /// The billing terms for `month`: the history entry in force, else the earliest entry (months before it were

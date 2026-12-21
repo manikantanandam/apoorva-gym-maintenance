@@ -13,6 +13,9 @@ struct PaymentHistoryView: View {
     @State var payments: [Payment] = []
     @State var pending: [PendingCycle] = []
     @State var showingPayment = false
+    @State var editingMonth: String?
+    /// Bumped after a bill is edited, so the monthly history reloads.
+    @State var editVersion = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -31,7 +34,7 @@ struct PaymentHistoryView: View {
                     }
                     ManiButton("Record payment") { showingPayment = true }
                     GymSection("Monthly history") {
-                        MonthlyHistoryView(viewModel: viewModel, member: member, refreshKey: payments.count)
+                        MonthlyHistoryView(viewModel: viewModel, member: member, refreshKey: payments.count + editVersion, onSelect: { editingMonth = $0.month })
                     }
                     paymentsList
                     if let message = viewModel.errorMessage {
@@ -43,6 +46,11 @@ struct PaymentHistoryView: View {
         }
         .background(theme.base.background.ignoresSafeArea())
         .task { await reload() }
+        .sheet(isPresented: editBillSheet, onDismiss: { editVersion += 1; Task { await reload() } }) {
+            if let month = editingMonth {
+                EditBillView(viewModel: viewModel, member: member, month: month, onClose: { editingMonth = nil })
+            }
+        }
         .sheet(isPresented: $showingPayment, onDismiss: { Task { await reload() } }) {
             RecordPaymentView(
                 viewModel: viewModel,
@@ -50,6 +58,10 @@ struct PaymentHistoryView: View {
                 onClose: { showingPayment = false }
             )
         }
+    }
+
+    private var editBillSheet: Binding<Bool> {
+        Binding(get: { editingMonth != nil }, set: { if !$0 { editingMonth = nil } })
     }
 
     private var memberHeader: some View {

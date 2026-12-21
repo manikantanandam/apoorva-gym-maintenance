@@ -5,6 +5,33 @@ import GymStorage
 public enum PaymentError: Error, Equatable, Sendable {
     case invalidAmount
     case memberNotFound
+    case invalidDiscount
+    case discountNotFound
+    /// A discount can only be ended in or after its first month.
+    case endBeforeStart
+    /// There is no bill for the month: it is before the member joined, or after the current cycle.
+    case noBillForMonth
+    case reasonRequired
+    case invalidFee
+}
+
+/// What the Add discount form collects.
+public struct NewDiscount: Sendable {
+    public var kind: DiscountKind
+    public var value: Int
+    /// First discounted month, "yyyy-MM".
+    public var fromMonth: String
+    /// Last discounted month, or nil to keep going until it is ended.
+    public var toMonth: String?
+    public var note: String?
+
+    public init(kind: DiscountKind, value: Int, fromMonth: String, toMonth: String? = nil, note: String? = nil) {
+        self.kind = kind
+        self.value = value
+        self.fromMonth = fromMonth
+        self.toMonth = toMonth
+        self.note = note
+    }
 }
 
 /// What the Record payment form collects. Amount is in whole rupees.
@@ -46,6 +73,20 @@ public protocol PaymentRepositoryProtocol: Sendable {
     func dues(memberId: String) async throws -> MemberDues
     /// Which months still have something owing, with the amount for each. The breakdown behind `dues`.
     func pendingMonths(memberId: String) async throws -> [PendingCycle]
+    /// One member's discounts, oldest first.
+    func discounts(memberId: String) async throws -> [MemberDiscount]
+    @discardableResult
+    func addDiscount(memberId: String, _ details: NewDiscount) async throws -> MemberDiscount
+    /// Stops a discount after `lastMonth` ("yyyy-MM"). Later months are charged in full. Resume with a new discount.
+    func endDiscount(id: String, lastMonth: String) async throws
+    /// What the bill for `month` would be, for the Edit bill screen. Nil when there is no bill for that month.
+    func billTerms(memberId: String, month: String) async throws -> BillTerms?
+    /// Replaces the fees charged for the cycle containing `month`. The plan history is untouched.
+    func adjustBill(memberId: String, month: String, fee: MemberFee, reason: String) async throws
+    /// Removes the adjustment so the cycle is charged what the plan says again.
+    func revertAdjustment(memberId: String, month: String) async throws
+    /// Cardio, strength and personal training reported separately for `year`.
+    func categoryReport(year: Int) async throws -> CategoryReport
     /// The 12 months of `year` for one member, showing which are paid.
     func monthlyDues(memberId: String, year: Int) async throws -> [MonthDue]
     /// Every member of the gym with their dues, largest balance first.
@@ -57,17 +98,23 @@ public final class PaymentRepository: PaymentRepositoryProtocol {
     private let storage: any PaymentStorageProtocol
     private let memberStorage: any MemberStorageProtocol
     private let historyStorage: any MemberPlanHistoryStorageProtocol
+    private let discountStorage: any MemberDiscountStorageProtocol
+    private let adjustmentStorage: any MemberBillAdjustmentStorageProtocol
     private let gymId: String
 
     public init(
         storage: any PaymentStorageProtocol,
         memberStorage: any MemberStorageProtocol,
         historyStorage: any MemberPlanHistoryStorageProtocol,
+        discountStorage: any MemberDiscountStorageProtocol,
+        adjustmentStorage: any MemberBillAdjustmentStorageProtocol,
         gymId: String
     ) {
         self.storage = storage
         self.memberStorage = memberStorage
         self.historyStorage = historyStorage
+        self.discountStorage = discountStorage
+        self.adjustmentStorage = adjustmentStorage
         self.gymId = gymId
     }
 
@@ -112,8 +159,10 @@ public final class PaymentRepository: PaymentRepositoryProtocol {
             throw PaymentError.memberNotFound
         }
         let history = try await historyStorage.getHistory(memberId: memberId)
+        let discounts = try await discountStorage.getDiscounts(memberId: memberId)
+        let adjustments = try await adjustmentStorage.getAdjustments(memberId: memberId)
         let payments = try await storage.getPayments(memberId: memberId)
-        return DuesCalculator.dues(member: member, history: history, payments: payments, now: Date().timeIntervalSince1970)
+        return DuesCalculator.dues(member: member, history: history, discounts: discounts, adjustments: adjustments, payments: payments, now: Date().timeIntervalSince1970)
     }
 
     public func pendingMonths(memberId: String) async throws -> [PendingCycle] {
@@ -121,8 +170,10 @@ public final class PaymentRepository: PaymentRepositoryProtocol {
             throw PaymentError.memberNotFound
         }
         let history = try await historyStorage.getHistory(memberId: memberId)
+        let discounts = try await discountStorage.getDiscounts(memberId: memberId)
+        let adjustments = try await adjustmentStorage.getAdjustments(memberId: memberId)
         let payments = try await storage.getPayments(memberId: memberId)
-        return DuesCalculator.pending(member: member, history: history, payments: payments, now: Date().timeIntervalSince1970)
+        return DuesCalculator.pending(member: member, history: history, discounts: discounts, adjustments: adjustments, payments: payments, now: Date().timeIntervalSince1970)
     }
 
     public func monthlyDues(memberId: String, year: Int) async throws -> [MonthDue] {
@@ -130,13 +181,100 @@ public final class PaymentRepository: PaymentRepositoryProtocol {
             throw PaymentError.memberNotFound
         }
         let history = try await historyStorage.getHistory(memberId: memberId)
+        let discounts = try await discountStorage.getDiscounts(memberId: memberId)
+        let adjustments = try await adjustmentStorage.getAdjustments(memberId: memberId)
         let payments = try await storage.getPayments(memberId: memberId)
-        return DuesCalculator.monthly(member: member, history: history, payments: payments, year: year, now: Date().timeIntervalSince1970)
+        return DuesCalculator.monthly(member: member, history: history, discounts: discounts, adjustments: adjustments, payments: payments, year: year, now: Date().timeIntervalSince1970)
+    }
+
+    public func discounts(memberId: String) async throws -> [MemberDiscount] {
+        try await discountStorage.getDiscounts(memberId: memberId)
+    }
+
+    public func addDiscount(memberId: String, _ details: NewDiscount) async throws -> MemberDiscount {
+        let valid = details.kind == .percent ? (1...100).contains(details.value) : details.value > 0
+        guard valid else { throw PaymentError.invalidDiscount }
+        if let to = details.toMonth, to < details.fromMonth { throw PaymentError.endBeforeStart }
+        guard let member = try await memberStorage.getMember(id: memberId), !member.isDeleted else {
+            throw PaymentError.memberNotFound
+        }
+        let trimmedNote = details.note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let discount = MemberDiscount(
+            gymId: gymId,
+            memberId: member.id,
+            kind: details.kind,
+            value: details.value,
+            fromMonth: details.fromMonth,
+            toMonth: details.toMonth,
+            note: (trimmedNote?.isEmpty ?? true) ? nil : trimmedNote
+        )
+        try await discountStorage.saveDiscount(discount)
+        return discount
+    }
+
+    public func endDiscount(id: String, lastMonth: String) async throws {
+        guard var discount = try await discountStorage.getDiscount(id: id), !discount.isDeleted else {
+            throw PaymentError.discountNotFound
+        }
+        guard lastMonth >= discount.fromMonth else { throw PaymentError.endBeforeStart }
+        discount.toMonth = lastMonth
+        discount.updatedAt = Date().timeIntervalSince1970
+        try await discountStorage.saveDiscount(discount)
+    }
+
+    public func billTerms(memberId: String, month: String) async throws -> BillTerms? {
+        guard let member = try await memberStorage.getMember(id: memberId), !member.isDeleted else {
+            throw PaymentError.memberNotFound
+        }
+        return DuesCalculator.billTerms(
+            member: member,
+            history: try await historyStorage.getHistory(memberId: memberId),
+            adjustments: try await adjustmentStorage.getAdjustments(memberId: memberId),
+            month: month,
+            now: Date().timeIntervalSince1970
+        )
+    }
+
+    public func adjustBill(memberId: String, month: String, fee: MemberFee, reason: String) async throws {
+        guard fee.cardio >= 0, fee.strength >= 0, fee.personal >= 0 else { throw PaymentError.invalidFee }
+        let cleanReason = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanReason.isEmpty else { throw PaymentError.reasonRequired }
+        guard let terms = try await billTerms(memberId: memberId, month: month) else { throw PaymentError.noBillForMonth }
+        var adjustment = MemberBillAdjustment(
+            gymId: gymId, memberId: memberId, month: terms.cycleStart, fee: fee,
+            originalTotal: terms.planFee.total, reason: cleanReason
+        )
+        // Editing again keeps when it was first adjusted.
+        if let existing = terms.adjustment { adjustment.createdAt = existing.createdAt }
+        try await adjustmentStorage.saveAdjustment(adjustment)
+    }
+
+    public func revertAdjustment(memberId: String, month: String) async throws {
+        guard let terms = try await billTerms(memberId: memberId, month: month) else { throw PaymentError.noBillForMonth }
+        guard var existing = terms.adjustment else { return }
+        let now = Date().timeIntervalSince1970
+        existing.deletedAt = now
+        existing.updatedAt = now
+        try await adjustmentStorage.saveAdjustment(existing)
+    }
+
+    public func categoryReport(year: Int) async throws -> CategoryReport {
+        CategoryReport.make(
+            members: try await memberStorage.getMembers(gymId: gymId),
+            history: try await historyStorage.getHistory(gymId: gymId),
+            discounts: try await discountStorage.getDiscounts(gymId: gymId),
+            adjustments: try await adjustmentStorage.getAdjustments(gymId: gymId),
+            payments: try await storage.getPayments(gymId: gymId),
+            year: year,
+            now: Date().timeIntervalSince1970
+        )
     }
 
     public func dueRows() async throws -> [MemberDueRow] {
         let members = try await memberStorage.getMembers(gymId: gymId)
         let history = try await historyStorage.getHistory(gymId: gymId)
+        let discounts = try await discountStorage.getDiscounts(gymId: gymId)
+        let adjustments = try await adjustmentStorage.getAdjustments(gymId: gymId)
         let payments = try await storage.getPayments(gymId: gymId)
         let now = Date().timeIntervalSince1970
         let rows = members.map { member in
@@ -145,6 +283,8 @@ public final class PaymentRepository: PaymentRepositoryProtocol {
                 dues: DuesCalculator.dues(
                     member: member,
                     history: history.filter { $0.memberId == member.id },
+                    discounts: discounts.filter { $0.memberId == member.id },
+                    adjustments: adjustments.filter { $0.memberId == member.id },
                     payments: payments.filter { $0.memberId == member.id },
                     now: now
                 )

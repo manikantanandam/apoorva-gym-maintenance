@@ -57,6 +57,83 @@ public final class PaymentsViewModel {
         (try? await repository.pendingMonths(memberId: memberId)) ?? []
     }
 
+    func discounts(memberId: String) async -> [MemberDiscount] {
+        (try? await repository.discounts(memberId: memberId)) ?? []
+    }
+
+    /// Returns true when the discount was saved, so the caller can dismiss its form.
+    func addDiscount(memberId: String, _ details: NewDiscount) async -> Bool {
+        do {
+            try await repository.addDiscount(memberId: memberId, details)
+            await load()
+            return true
+        } catch PaymentError.invalidDiscount {
+            errorMessage = "Enter a percent from 1 to 100, or an amount above zero."
+            return false
+        } catch PaymentError.endBeforeStart {
+            errorMessage = "The end month can't be before the start month."
+            return false
+        } catch {
+            logger.error("Adding discount failed: \(error.localizedDescription)")
+            errorMessage = "Could not save the discount."
+            return false
+        }
+    }
+
+    /// Returns true when the discount was ended.
+    func endDiscount(id: String, lastMonth: String) async -> Bool {
+        do {
+            try await repository.endDiscount(id: id, lastMonth: lastMonth)
+            await load()
+            return true
+        } catch PaymentError.endBeforeStart {
+            errorMessage = "Pick a month after the discount started."
+            return false
+        } catch {
+            logger.error("Ending discount failed: \(error.localizedDescription)")
+            errorMessage = "Could not end the discount."
+            return false
+        }
+    }
+
+    func billTerms(memberId: String, month: String) async -> BillTerms? {
+        try? await repository.billTerms(memberId: memberId, month: month)
+    }
+
+    /// Returns true when the correction was saved, so the caller can dismiss its form.
+    func adjustBill(memberId: String, month: String, fee: MemberFee, reason: String) async -> Bool {
+        do {
+            try await repository.adjustBill(memberId: memberId, month: month, fee: fee, reason: reason)
+            await load()
+            return true
+        } catch PaymentError.reasonRequired {
+            errorMessage = "Add a short reason so the change can be explained later."
+            return false
+        } catch PaymentError.invalidFee {
+            errorMessage = "Fees can't be negative."
+            return false
+        } catch PaymentError.noBillForMonth {
+            errorMessage = "There is no bill for that month."
+            return false
+        } catch {
+            logger.error("Adjusting bill failed: \(error.localizedDescription)")
+            errorMessage = "Could not save the change."
+            return false
+        }
+    }
+
+    func revertAdjustment(memberId: String, month: String) async -> Bool {
+        do {
+            try await repository.revertAdjustment(memberId: memberId, month: month)
+            await load()
+            return true
+        } catch {
+            logger.error("Reverting adjustment failed: \(error.localizedDescription)")
+            errorMessage = "Could not revert the change."
+            return false
+        }
+    }
+
     func monthlyDues(memberId: String, year: Int) async -> [MonthDue] {
         do {
             return try await repository.monthlyDues(memberId: memberId, year: year)

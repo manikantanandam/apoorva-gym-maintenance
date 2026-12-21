@@ -18,6 +18,10 @@ public final class ReportsViewModel {
     public var currency = "INR"
     public var year = Int(MemberPlanHistory.monthKey(for: Date().timeIntervalSince1970).prefix(4)) ?? 2026
 
+    /// Cardio, strength and personal training figures for `year`, and which service the chart shows.
+    public private(set) var categoryReport: CategoryReport?
+    public var category = FeeCategory.cardio
+
     private let repository: any PaymentRepositoryProtocol
 
     public init(repository: any PaymentRepositoryProtocol) {
@@ -33,6 +37,16 @@ public final class ReportsViewModel {
         } catch {
             logger.error("Loading reports failed: \(error.localizedDescription)")
             errorMessage = "Could not load the reports."
+        }
+    }
+
+    /// Reloads the service-wise figures for the selected year. Called when the year changes.
+    public func loadCategories() async {
+        do {
+            categoryReport = try await repository.categoryReport(year: year)
+        } catch {
+            logger.error("Loading service report failed: \(error.localizedDescription)")
+            errorMessage = "Could not load the service report."
         }
     }
 
