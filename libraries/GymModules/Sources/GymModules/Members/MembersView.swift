@@ -18,6 +18,7 @@ public struct MembersView: View {
                 Button { showingAdd = true } label: {
                     Image(systemName: "plus")
                 }
+                .accessibilityIdentifier("members.add")
             })
             ManiSearchField(text: $viewModel.searchText, placeholder: "Search name or phone")
                 .padding(.horizontal, ManiSpacing.lg)
