@@ -41,7 +41,7 @@ public final actor MemberBillAdjustmentLocalStorage: MemberBillAdjustmentStorage
 
     public func saveAdjustment(_ adjustment: MemberBillAdjustment) async throws {
         _ = try await database.withContext { context in
-            try context.insert(adjustment, upsert: true)
+            try context.save(adjustment)
         }
     }
 }

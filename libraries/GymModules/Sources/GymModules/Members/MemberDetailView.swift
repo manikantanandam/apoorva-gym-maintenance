@@ -19,8 +19,7 @@ struct MemberDetailView: View {
     @State var showingPaymentHistory = false
     @State var discounts: [MemberDiscount] = []
     @State var showingDiscountForm = false
-    @State var resumingDiscount: MemberDiscount?
-    @State var endingDiscount: MemberDiscount?
+    @State var editingDiscount: MemberDiscount?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -38,7 +37,7 @@ struct MemberDetailView: View {
                         pendingSection
                         discountsSection
                         planSection(member)
-                        historySection
+                        historySection(member)
                         if let notes = member.notes {
                             GymSection("Notes") { Text(notes).foregroundStyle(theme.base.text) }
                         }
@@ -60,14 +59,8 @@ struct MemberDetailView: View {
                     PaymentHistoryView(viewModel: viewModel.payments, member: member, onClose: { showingPaymentHistory = false })
                 }
                 .sheet(isPresented: $showingDiscountForm, onDismiss: { Task { await reloadDues() } }) {
-                    DiscountFormView(viewModel: viewModel.payments, member: member, planTitle: planTitle(member), resuming: resumingDiscount,
+                    DiscountFormView(viewModel: viewModel.payments, member: member, planTitle: planTitle(member), editing: editingDiscount,
                                      onClose: { showingDiscountForm = false })
-                }
-                .sheet(isPresented: Binding(get: { endingDiscount != nil }, set: { if !$0 { endingDiscount = nil } }),
-                       onDismiss: { Task { await reloadDues() } }) {
-                    if let discount = endingDiscount {
-                        EndDiscountView(viewModel: viewModel.payments, discount: discount, onClose: { endingDiscount = nil })
-                    }
                 }
                 .sheet(isPresented: $showingEdit) {
                     AddMemberView(viewModel: viewModel, isPresented: $showingEdit, editing: member)
@@ -172,13 +165,9 @@ struct MemberDetailView: View {
                             }
                             Spacer()
                             HStack(spacing: ManiSpacing.sm) {
-                                if discount.toMonth == nil {
-                                    ManiChip("End") { endingDiscount = discount }
-                                } else {
-                                    ManiChip("Resume") {
-                                        resumingDiscount = discount
-                                        showingDiscountForm = true
-                                    }
+                                ManiChip("Edit") {
+                                    editingDiscount = discount
+                                    showingDiscountForm = true
                                 }
                                 ManiChip("Remove") {
                                     Task {
@@ -193,7 +182,7 @@ struct MemberDetailView: View {
                         Text(message).font(.footnote).foregroundStyle(theme.base.error)
                     }
                     ManiChip("Add discount") {
-                        resumingDiscount = nil
+                        editingDiscount = nil
                         showingDiscountForm = true
                     }
                 }
@@ -222,17 +211,33 @@ struct MemberDetailView: View {
     }
 
     @ViewBuilder
-    private var historySection: some View {
+    private func historySection(_ member: Member) -> some View {
         if history.count > 1 {
             GymSection("Plan history") {
-                ForEach(history.reversed()) { entry in
-                    ManiBreakdownRow(
-                        label: Self.monthText(entry.month),
-                        value: "\(entry.title) · \(viewModel.formatted(entry.fee.total))"
-                    )
+                ForEach(history.sorted { $0.createdAt > $1.createdAt }) { entry in
+                    VStack(alignment: .leading, spacing: 2) {
+                        ManiBreakdownRow(
+                            label: Self.dateText(Self.effectiveDate(entry, member: member)),
+                            value: "\(entry.title) · \(entry.billingCycle.title) · \(viewModel.formatted(entry.fee.total))"
+                        )
+                        if let detail = Self.changeDetail(entry) {
+                            Text(detail).font(.footnote).foregroundStyle(theme.base.textSecondary)
+                        }
+                    }
                 }
             }
         }
+    }
+
+    /// The day the entry's plan took effect: the member's billing day in its month.
+    private static func effectiveDate(_ entry: MemberPlanHistory, member: Member) -> Double {
+        DuesCalculator.cycleStartDate(month: entry.month, joinedOn: member.joinedOn)
+    }
+
+    /// "Moved to yearly · by owner@gym.com", or nil for the joining entry.
+    private static func changeDetail(_ entry: MemberPlanHistory) -> String? {
+        let parts = [entry.reason, entry.changedBy.map { "by \($0)" }, "recorded \(dateText(entry.createdAt))"].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private func footer(_ member: Member) -> some View {

@@ -84,6 +84,8 @@ public protocol PaymentRepositoryProtocol: Sendable {
     func discounts(memberId: String) async throws -> [MemberDiscount]
     @discardableResult
     func addDiscount(memberId: String, _ details: NewDiscount) async throws -> MemberDiscount
+    /// Changes a discount's kind, amount, months or reason. Refused while a bill it changes has payments.
+    func updateDiscount(id: String, _ details: NewDiscount) async throws -> MemberDiscount
     /// The billing cycles a discount can start or stop at, oldest first.
     func cycleChoices(memberId: String) async throws -> [CycleChoice]
     /// Removes a discount. Refused while a bill it changed has payments.
@@ -205,19 +207,7 @@ public final class PaymentRepository: PaymentRepositoryProtocol {
     }
 
     public func addDiscount(memberId: String, _ details: NewDiscount) async throws -> MemberDiscount {
-        let valid: Bool
-        switch details.kind {
-        case .percent: valid = (1...100).contains(details.value)
-        case .amount: valid = details.value > 0
-        case .final: valid = details.value >= 0
-        }
-        guard valid else { throw PaymentError.invalidDiscount }
-        if let split = details.split {
-            guard details.kind != .percent, split.cardio >= 0, split.strength >= 0, split.personal >= 0, split.total == details.value else {
-                throw PaymentError.invalidDiscount
-            }
-        }
-        if let to = details.toMonth, to < details.fromMonth { throw PaymentError.endBeforeStart }
+        try validate(details)
         guard let member = try await memberStorage.getMember(id: memberId), !member.isDeleted else {
             throw PaymentError.memberNotFound
         }
@@ -235,6 +225,44 @@ public final class PaymentRepository: PaymentRepositoryProtocol {
         try await ensureUnpaid(member: member, replacing: nil, with: discount)
         try await discountStorage.saveDiscount(discount)
         return discount
+    }
+
+    public func updateDiscount(id: String, _ details: NewDiscount) async throws -> MemberDiscount {
+        try validate(details)
+        guard let old = try await discountStorage.getDiscount(id: id), !old.isDeleted else {
+            throw PaymentError.discountNotFound
+        }
+        guard let member = try await memberStorage.getMember(id: old.memberId), !member.isDeleted else {
+            throw PaymentError.memberNotFound
+        }
+        let trimmedNote = details.note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        var updated = old
+        updated.kind = details.kind
+        updated.value = details.value
+        updated.split = details.split
+        updated.fromMonth = details.fromMonth
+        updated.toMonth = details.toMonth
+        updated.note = (trimmedNote?.isEmpty ?? true) ? nil : trimmedNote
+        updated.updatedAt = Date().timeIntervalSince1970
+        try await ensureUnpaid(member: member, replacing: old, with: updated)
+        try await discountStorage.saveDiscount(updated)
+        return updated
+    }
+
+    private func validate(_ details: NewDiscount) throws {
+        let valid: Bool
+        switch details.kind {
+        case .percent: valid = (1...100).contains(details.value)
+        case .amount: valid = details.value > 0
+        case .final: valid = details.value >= 0
+        }
+        guard valid else { throw PaymentError.invalidDiscount }
+        if let split = details.split {
+            guard details.kind != .percent, split.cardio >= 0, split.strength >= 0, split.personal >= 0, split.total == details.value else {
+                throw PaymentError.invalidDiscount
+            }
+        }
+        if let to = details.toMonth, to < details.fromMonth { throw PaymentError.endBeforeStart }
     }
 
     public func endDiscount(id: String, lastMonth: String) async throws {

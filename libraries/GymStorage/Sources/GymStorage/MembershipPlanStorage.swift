@@ -35,7 +35,7 @@ public final actor MembershipPlanLocalStorage: MembershipPlanStorageProtocol {
 
     public func savePlan(_ plan: MembershipPlan) async throws {
         _ = try await database.withContext { context in
-            try context.insert(plan, upsert: true)
+            try context.save(plan)
         }
     }
 

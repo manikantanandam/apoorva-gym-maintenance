@@ -65,7 +65,11 @@ struct SignedInView: View {
     @ViewBuilder
     private func membersTab(_ setup: GymSetupViewModel) -> some View {
         if case .ready(let gymIds) = setup.state {
-            MembersView(viewModel: container.membersViewModel(gymId: gymIds[0], currency: setup.currency, gymName: setup.gym?.name ?? ""))
+            MembersView(viewModel: {
+                let viewModel = container.membersViewModel(gymId: gymIds[0], currency: setup.currency, gymName: setup.gym?.name ?? "")
+                viewModel.changedBy = account.email
+                return viewModel
+            }())
         } else {
             Text("Create or join a gym to see members.").foregroundStyle(.secondary)
         }

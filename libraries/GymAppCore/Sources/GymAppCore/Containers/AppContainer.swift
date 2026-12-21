@@ -47,7 +47,10 @@ public final class AppContainer {
             planStorage: planStorage,
             historyStorage: MemberPlanHistoryLocalStorage(database: database),
             gymId: gymId,
-            sync: memberSync
+            sync: memberSync,
+            paymentStorage: PaymentLocalStorage(database: database),
+            discountStorage: MemberDiscountLocalStorage(database: database),
+            adjustmentStorage: MemberBillAdjustmentLocalStorage(database: database)
         )
         let paymentRepository = PaymentRepository(
             storage: PaymentLocalStorage(database: database),

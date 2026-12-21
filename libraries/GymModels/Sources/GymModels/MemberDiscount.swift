@@ -25,13 +25,16 @@ public struct CycleChoice: Identifiable, Hashable, Sendable {
     public var months: Int
     /// The plan's fees for the cycle (or the adjusted fees), before discounts.
     public var fee: MemberFee
+    /// The day the cycle begins (the member's joining day in `startMonth`), epoch seconds.
+    public var startDate: Double
     public var id: String { startMonth }
 
-    public init(startMonth: String, lastMonth: String, months: Int, fee: MemberFee) {
+    public init(startMonth: String, lastMonth: String, months: Int, fee: MemberFee, startDate: Double = 0) {
         self.startMonth = startMonth
         self.lastMonth = lastMonth
         self.months = months
         self.fee = fee
+        self.startDate = startDate
     }
 }
 
@@ -132,13 +135,22 @@ public struct MemberDiscount: Identifiable, Codable, Hashable, Sendable {
     /// What a cycle of `gross` fees costs after every discount in `discounts` that runs in `firstMonth`...`lastMonth`.
     /// Together they never take a service below zero.
     public static func net(of gross: MemberFee, discounts: [MemberDiscount], firstMonth: String, lastMonth: String) -> MemberFee {
+        let active = discounts.filter { $0.overlaps(firstMonth: firstMonth, lastMonth: lastMonth) }
         var cut = MemberFee()
-        for discount in discounts where discount.overlaps(firstMonth: firstMonth, lastMonth: lastMonth) {
+        for discount in active where discount.kind != .final {
             let part = discount.cut(from: gross)
             cut = MemberFee(cardio: min(cut.cardio + part.cardio, gross.cardio), strength: min(cut.strength + part.strength, gross.strength),
                             personal: min(cut.personal + part.personal, gross.personal))
         }
-        return MemberFee(cardio: gross.cardio - cut.cardio, strength: gross.strength - cut.strength, personal: gross.personal - cut.personal)
+        var net = MemberFee(cardio: gross.cardio - cut.cardio, strength: gross.strength - cut.strength, personal: gross.personal - cut.personal)
+        // A final amount is a price, not a cut: it never stacks with itself, and it only lowers what the other
+        // discounts left, so the member pays whichever is less.
+        for discount in active where discount.kind == .final {
+            let price = discount.cut(from: gross)
+            net = MemberFee(cardio: min(net.cardio, gross.cardio - price.cardio), strength: min(net.strength, gross.strength - price.strength),
+                            personal: min(net.personal, gross.personal - price.personal))
+        }
+        return net
     }
 
     /// "10% off" or "₹200 off", with the currency formatted like the rest of the app.

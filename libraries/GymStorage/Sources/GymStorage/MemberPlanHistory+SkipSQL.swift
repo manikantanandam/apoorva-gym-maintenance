@@ -5,12 +5,13 @@ extension MemberPlanHistory: @retroactive SQLCodable {
 
     public static var table: SQLTable {
         SQLTable(name: "MemberPlanHistory", columns: [
-            idCol, gymIdCol, memberIdCol, monthCol, planIdCol, planNameCol, billingCycleCol, cardioFeeCol, strengthFeeCol, personalFeeCol, createdAtCol
+            idCol, gymIdCol, memberIdCol, monthCol, planIdCol, planNameCol, billingCycleCol, cardioFeeCol, strengthFeeCol, personalFeeCol, createdAtCol, reasonCol, changedByCol
         ])
     }
 
     public init(row: SQLRow, context: SQLContext) throws {
         self.init(
+            id: try Self.idCol.textValueRequired(in: row),
             gymId: try Self.gymIdCol.textValueRequired(in: row),
             memberId: try Self.memberIdCol.textValueRequired(in: row),
             month: try Self.monthCol.textValueRequired(in: row),
@@ -22,7 +23,9 @@ extension MemberPlanHistory: @retroactive SQLCodable {
                 strength: Int(Self.strengthFeeCol.longValue(in: row) ?? 0),
                 personal: Int(Self.personalFeeCol.longValue(in: row) ?? 0)
             ),
-            createdAt: Self.createdAtCol.realValue(in: row) ?? 0
+            createdAt: Self.createdAtCol.realValue(in: row) ?? 0,
+            reason: Self.reasonCol.textValue(in: row),
+            changedBy: Self.changedByCol.textValue(in: row)
         )
     }
 
@@ -38,6 +41,8 @@ extension MemberPlanHistory: @retroactive SQLCodable {
         row[Self.strengthFeeCol] = SQLValue(Int64(fee.strength))
         row[Self.personalFeeCol] = SQLValue(Int64(fee.personal))
         row[Self.createdAtCol] = SQLValue(createdAt)
+        row[Self.reasonCol] = reason.map { SQLValue($0) } ?? .null
+        row[Self.changedByCol] = changedBy.map { SQLValue($0) } ?? .null
     }
 
     public static let idCol = SQLColumn(name: "id", type: .text, primaryKey: true)
@@ -51,4 +56,6 @@ extension MemberPlanHistory: @retroactive SQLCodable {
     public static let strengthFeeCol = SQLColumn(name: "strengthFee", type: .long)
     public static let personalFeeCol = SQLColumn(name: "personalFee", type: .long)
     public static let createdAtCol = SQLColumn(name: "createdAt", type: .real)
+    public static let reasonCol = SQLColumn(name: "reason", type: .text)
+    public static let changedByCol = SQLColumn(name: "changedBy", type: .text)
 }

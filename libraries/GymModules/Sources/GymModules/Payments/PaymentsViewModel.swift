@@ -87,6 +87,28 @@ public final class PaymentsViewModel {
         }
     }
 
+    /// Returns true when the discount was changed.
+    func updateDiscount(id: String, _ details: NewDiscount) async -> Bool {
+        do {
+            try await repository.updateDiscount(id: id, details)
+            await load()
+            return true
+        } catch PaymentError.invalidDiscount {
+            errorMessage = "Enter a percent from 1 to 100, or an amount above zero."
+            return false
+        } catch PaymentError.endBeforeStart {
+            errorMessage = "The end month can't be before the start month."
+            return false
+        } catch PaymentError.billPaid {
+            errorMessage = Self.paidBillMessage
+            return false
+        } catch {
+            logger.error("Updating discount failed: \(error.localizedDescription)")
+            errorMessage = "Could not save the discount."
+            return false
+        }
+    }
+
     /// Returns true when the discount was ended.
     func endDiscount(id: String, lastMonth: String) async -> Bool {
         do {

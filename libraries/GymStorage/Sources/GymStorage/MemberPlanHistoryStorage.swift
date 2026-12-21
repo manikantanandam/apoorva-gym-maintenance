@@ -7,7 +7,7 @@ public protocol MemberPlanHistoryStorageProtocol: Sendable {
     func getHistory(memberId: String) async throws -> [MemberPlanHistory]
     /// Every entry of every member of `gymId`, oldest month first.
     func getHistory(gymId: String) async throws -> [MemberPlanHistory]
-    /// Inserts the entry, or replaces the member's entry for the same month.
+    /// Inserts the entry, or replaces the one with the same id.
     func saveEntry(_ entry: MemberPlanHistory) async throws
 }
 
@@ -22,19 +22,19 @@ public final actor MemberPlanHistoryLocalStorage: MemberPlanHistoryStorageProtoc
         let entries: [MemberPlanHistory] = try await database.withContext { context in
             try context.fetchAll(MemberPlanHistory.self, where: MemberPlanHistory.memberIdCol.equals(SQLValue(memberId)))
         }
-        return entries.sorted { $0.month < $1.month }
+        return entries.sorted { ($0.month, $0.createdAt) < ($1.month, $1.createdAt) }
     }
 
     public func getHistory(gymId: String) async throws -> [MemberPlanHistory] {
         let entries: [MemberPlanHistory] = try await database.withContext { context in
             try context.fetchAll(MemberPlanHistory.self, where: MemberPlanHistory.gymIdCol.equals(SQLValue(gymId)))
         }
-        return entries.sorted { $0.month < $1.month }
+        return entries.sorted { ($0.month, $0.createdAt) < ($1.month, $1.createdAt) }
     }
 
     public func saveEntry(_ entry: MemberPlanHistory) async throws {
         _ = try await database.withContext { context in
-            try context.insert(entry, upsert: true)
+            try context.save(entry)
         }
     }
 }

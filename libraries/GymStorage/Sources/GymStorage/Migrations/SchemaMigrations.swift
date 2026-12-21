@@ -85,6 +85,16 @@ enum SchemaMigrations {
                     try context.exec(sql: "ALTER TABLE \"\(table)\" ADD COLUMN \(column) INTEGER NOT NULL DEFAULT 0")
                 }
             }
+        },
+        // v13: why and by whom a plan changed. Fresh installs already have them.
+        { context in
+            let table = MemberPlanHistory.table.name
+            for column in ["reason", "changedBy"] {
+                let existing = try context.selectAll(sql: "SELECT name FROM pragma_table_info('\(table)') WHERE name = '\(column)'")
+                if existing.isEmpty {
+                    try context.exec(sql: "ALTER TABLE \"\(table)\" ADD COLUMN \(column) TEXT")
+                }
+            }
         }
     ] }
 

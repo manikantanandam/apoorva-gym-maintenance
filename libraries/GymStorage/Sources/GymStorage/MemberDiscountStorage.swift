@@ -40,7 +40,7 @@ public final actor MemberDiscountLocalStorage: MemberDiscountStorageProtocol {
 
     public func saveDiscount(_ discount: MemberDiscount) async throws {
         _ = try await database.withContext { context in
-            try context.insert(discount, upsert: true)
+            try context.save(discount)
         }
     }
 }

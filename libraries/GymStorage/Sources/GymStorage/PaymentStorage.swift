@@ -42,7 +42,7 @@ public final actor PaymentLocalStorage: PaymentStorageProtocol {
 
     public func savePayment(_ payment: Payment) async throws {
         _ = try await database.withContext { context in
-            try context.insert(payment, upsert: true)
+            try context.save(payment)
         }
     }
 

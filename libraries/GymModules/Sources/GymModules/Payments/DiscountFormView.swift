@@ -10,8 +10,8 @@ struct DiscountFormView: View {
     let viewModel: PaymentsViewModel
     let member: Member
     let planTitle: String
-    /// An earlier discount to copy when resuming, or nil for a fresh one.
-    let resuming: MemberDiscount?
+    /// The discount being edited, or nil for a fresh one. Editing is also how a discount is ended or resumed.
+    let editing: MemberDiscount?
     let onClose: () -> Void
 
     @State var kind = DiscountKind.final
@@ -28,9 +28,31 @@ struct DiscountFormView: View {
     @State var personal = ""
     @State var isSaving = false
 
+    init(viewModel: PaymentsViewModel, member: Member, planTitle: String, editing: MemberDiscount?, onClose: @escaping () -> Void) {
+        self.viewModel = viewModel
+        self.member = member
+        self.planTitle = planTitle
+        self.editing = editing
+        self.onClose = onClose
+        // Fill the form from the discount being edited right away, not after the cycles load, so nothing is lost.
+        _kind = State(initialValue: editing?.kind ?? .final)
+        _value = State(initialValue: editing.map { String($0.value) } ?? "")
+        _note = State(initialValue: editing?.note ?? "")
+        _hasEnd = State(initialValue: editing?.toMonth != nil)
+        _splitByService = State(initialValue: editing?.split != nil)
+        _cardio = State(initialValue: Self.text(editing?.split?.cardio))
+        _strength = State(initialValue: Self.text(editing?.split?.strength))
+        _personal = State(initialValue: Self.text(editing?.split?.personal))
+    }
+
+    private static func text(_ amount: Int?) -> String {
+        guard let amount, amount != 0 else { return "" }
+        return String(amount)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            ManiAppBar(title: resuming == nil ? "Add discount" : "Resume discount", leading: {
+            ManiAppBar(title: editing == nil ? "Add discount" : "Edit discount", leading: {
                 Button("Cancel", action: onClose)
             })
             ScrollView {
@@ -78,10 +100,20 @@ struct DiscountFormView: View {
                         if choices.isEmpty {
                             Text("No billing cycles yet.").foregroundStyle(theme.base.textSecondary)
                         } else {
-                            Picker("Starts", selection: $startId) {
-                                ForEach(choices) { choice in Text(title(choice)).tag(Optional(choice.id)) }
+                            if let editing {
+                                // The start of a running discount stays put, so the months it already covered keep it.
+                                HStack {
+                                    Text("Starts")
+                                    Spacer()
+                                    Text(selectedStart.map { title($0) } ?? editing.fromMonth).foregroundStyle(theme.base.textSecondary)
+                                }
+                                .foregroundStyle(theme.base.text)
+                            } else {
+                                Picker("Starts", selection: $startId) {
+                                    ForEach(choices) { choice in Text(title(choice)).tag(Optional(choice.id)) }
+                                }
+                                .foregroundStyle(theme.base.text)
                             }
-                            .foregroundStyle(theme.base.text)
                             Toggle("Ends", isOn: $hasEnd).foregroundStyle(theme.base.text)
                             if hasEnd {
                                 Picker("Last discounted cycle", selection: $endId) {
@@ -89,7 +121,9 @@ struct DiscountFormView: View {
                                 }
                                 .foregroundStyle(theme.base.text)
                             }
-                            Text(hasEnd
+                            Text(editing != nil
+                                 ? "To give a discount from a later cycle, keep this one and use Add discount."
+                                 : hasEnd
                                  ? "Applies to every billing cycle from the first to the last one chosen."
                                  : "Applies from that cycle until you end it. A bill that already has payments can't change.")
                                 .font(.footnote)
@@ -111,19 +145,14 @@ struct DiscountFormView: View {
         .task {
             viewModel.errorMessage = nil
             choices = await viewModel.cycleChoices(memberId: member.id)
-            existing = await viewModel.discounts(memberId: member.id)
+            existing = await viewModel.discounts(memberId: member.id).filter { $0.id != editing?.id }
             // The cycle running now: the last one that has begun (the final choice is the next one).
             startId = (choices.count > 1 ? choices[choices.count - 2] : choices.first)?.id
             endId = startId
-            if let resuming {
-                kind = resuming.kind
-                value = String(resuming.value)
-                note = resuming.note ?? ""
-                if let split = resuming.split {
-                    splitByService = true
-                    cardio = split.cardio == 0 ? "" : String(split.cardio)
-                    strength = split.strength == 0 ? "" : String(split.strength)
-                    personal = split.personal == 0 ? "" : String(split.personal)
+            if let editing {
+                startId = choices.first { $0.startMonth <= editing.fromMonth && editing.fromMonth <= $0.lastMonth }?.id ?? choices.first?.id
+                if let to = editing.toMonth {
+                    endId = choices.first { $0.startMonth <= to && to <= $0.lastMonth }?.id ?? choices.last?.id
                 }
             }
         }
@@ -240,7 +269,10 @@ struct DiscountFormView: View {
 
     private var enteredValue: Int { currentSplit?.total ?? Int(value.trimmingCharacters(in: .whitespaces)) ?? 0 }
 
-    private var selectedEnd: CycleChoice? { hasEnd ? endChoices.first { $0.id == endId } : nil }
+    private var selectedEnd: CycleChoice? {
+        guard hasEnd else { return nil }
+        return endChoices.first { $0.id == endId } ?? endChoices.first
+    }
 
     /// The discount as typed so far, for the preview. Nothing until something is entered.
     private func draft(_ start: CycleChoice) -> [MemberDiscount] {
@@ -267,59 +299,17 @@ struct DiscountFormView: View {
             kind: kind,
             value: enteredValue,
             split: currentSplit,
-            fromMonth: start.startMonth,
+            fromMonth: editing?.fromMonth ?? start.startMonth,
             toMonth: selectedEnd?.lastMonth,
             note: note
         )
-        let saved = await viewModel.addDiscount(memberId: member.id, details)
+        let saved: Bool
+        if let editing {
+            saved = await viewModel.updateDiscount(id: editing.id, details)
+        } else {
+            saved = await viewModel.addDiscount(memberId: member.id, details)
+        }
         isSaving = false
         if saved { onClose() }
-    }
-}
-
-/// Stops a running discount from a chosen month. Earlier months keep the discount; later ones are charged in full.
-struct EndDiscountView: View {
-    @Environment(\.maniTheme) var theme
-    let viewModel: PaymentsViewModel
-    let discount: MemberDiscount
-    let onClose: () -> Void
-
-    @State var stopDate = Date()
-    @State var isSaving = false
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ManiAppBar(title: "End discount", leading: {
-                Button("Cancel", action: onClose)
-            })
-            ScrollView {
-                VStack(alignment: .leading, spacing: ManiSpacing.lg) {
-                    GymSection("Stop discount from") {
-                        DatePicker("Month", selection: $stopDate, displayedComponents: .date)
-                            .foregroundStyle(theme.base.text)
-                        Text("The month before this is the last one with the discount. You can add a new discount later to resume it.")
-                            .font(.footnote)
-                            .foregroundStyle(theme.base.textSecondary)
-                    }
-                    if let message = viewModel.errorMessage {
-                        Text(message).foregroundStyle(theme.base.error)
-                    }
-                    ManiButton("End discount", isLoading: isSaving, isEnabled: !isSaving) {
-                        Task { await save() }
-                    }
-                }
-                .padding(ManiSpacing.lg)
-            }
-        }
-        .background(theme.base.background.ignoresSafeArea())
-        .onAppear { viewModel.errorMessage = nil }
-    }
-
-    private func save() async {
-        isSaving = true
-        let last = MemberDiscount.month(before: MemberDiscount.monthKey(of: stopDate))
-        let ended = await viewModel.endDiscount(id: discount.id, lastMonth: last)
-        isSaving = false
-        if ended { onClose() }
     }
 }

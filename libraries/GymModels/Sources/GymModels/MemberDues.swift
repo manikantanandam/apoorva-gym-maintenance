@@ -114,17 +114,34 @@ public enum DuesCalculator {
         return result
     }
 
+    /// The day a billing cycle starting in `month` ("yyyy-MM") begins for a member who joined at `joinedOn`.
+    public static func cycleStartDate(month: String, joinedOn: Double) -> Double {
+        startDate(monthIndex(month), joinedOn: joinedOn)
+    }
+
     /// The cycles a discount can start or stop at: every cycle begun by `now`, plus the next one. Each starts on the
     /// member's plan cycle boundary, so a discount lines up with the bills.
     public static func cycleChoices(member: Member, history: [MemberPlanHistory], adjustments: [MemberBillAdjustment], now: Double) -> [CycleChoice] {
         let begun = cycles(member: member, history: history, adjustments: adjustments, now: now)
-        var choices = begun.map { CycleChoice(startMonth: monthKey($0.start), lastMonth: monthKey($0.start + $0.months - 1), months: $0.months, fee: $0.fee) }
+        var choices = begun.map { CycleChoice(startMonth: monthKey($0.start), lastMonth: monthKey($0.start + $0.months - 1), months: $0.months, fee: $0.fee, startDate: startDate($0.start, joinedOn: member.joinedOn)) }
         let next = (begun.last.map { $0.start + $0.months }) ?? monthIndex(MemberPlanHistory.monthKey(for: member.joinedOn))
         let key = monthKey(next)
         let (cycle, planFee) = terms(for: key, member: member, history: history)
         let fee = adjustments.first { !$0.isDeleted && $0.month == key }?.fee ?? planFee
-        choices.append(CycleChoice(startMonth: key, lastMonth: monthKey(next + cycle.months - 1), months: cycle.months, fee: fee))
+        choices.append(CycleChoice(startMonth: key, lastMonth: monthKey(next + cycle.months - 1), months: cycle.months, fee: fee, startDate: startDate(next, joinedOn: member.joinedOn)))
         return choices
+    }
+
+    /// True when adding `newHistory` entries would change a cycle that already has a payment. A paid bill keeps the
+    /// plan it was paid on; the change can start from a later cycle instead.
+    public static func planChangeTouchesPaidCycle(member: Member, oldHistory: [MemberPlanHistory], newHistory: [MemberPlanHistory], discounts: [MemberDiscount], newDiscounts: [MemberDiscount]? = nil, adjustments: [MemberBillAdjustment], payments: [Payment], now: Double) -> Bool {
+        let before = settle(member: member, history: oldHistory, discounts: discounts, adjustments: adjustments, payments: payments, now: now)
+        let after = settle(member: member, history: newHistory, discounts: newDiscounts ?? discounts, adjustments: adjustments, payments: payments, now: now)
+        for item in before where item.paid > 0 {
+            guard let match = after.first(where: { $0.cycle.start == item.cycle.start }) else { return true }
+            if match.cycle.fee != item.cycle.fee || match.cycle.months != item.cycle.months { return true }
+        }
+        return false
     }
 
     /// True when swapping `old` discounts for `new` ones would change a cycle that already has a payment on it.
@@ -191,10 +208,22 @@ public enum DuesCalculator {
 
     static func share(of paid: Int, fee: MemberFee) -> MemberFee {
         guard fee.total > 0, paid > 0 else { return MemberFee() }
-        var parts = [fee.cardio * paid / fee.total, fee.strength * paid / fee.total, fee.personal * paid / fee.total]
-        let leftover = paid - parts.reduce(0, +)
         let amounts = [fee.cardio, fee.strength, fee.personal]
-        if leftover > 0, let last = amounts.lastIndex(where: { $0 > 0 }) { parts[last] += leftover }
+        let total = fee.total
+        let capped = min(paid, total)
+        var parts = amounts.map { $0 * capped / total }
+        // Rounding leftover goes one rupee at a time to the service with the largest remainder that still has room,
+        // so no service is ever given more than it charges.
+        var leftover = capped - parts.reduce(0, +)
+        while leftover > 0 {
+            var best = -1
+            for i in amounts.indices where parts[i] < amounts[i] {
+                if best < 0 || amounts[i] * capped % total > amounts[best] * capped % total { best = i }
+            }
+            guard best >= 0 else { break }
+            parts[best] += 1
+            leftover -= 1
+        }
         return MemberFee(cardio: parts[0], strength: parts[1], personal: parts[2])
     }
 

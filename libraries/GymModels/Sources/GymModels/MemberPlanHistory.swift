@@ -16,8 +16,13 @@ public struct MemberPlanHistory: Identifiable, Codable, Hashable, Sendable {
     public var billingCycle: BillingCycle
     public var fee: MemberFee
     public var createdAt: Double
+    /// Why the plan changed, e.g. "Moved to yearly for the discount". Nil for the joining entry.
+    public var reason: String?
+    /// Who made the change (their email), or nil when unknown.
+    public var changedBy: String?
 
     public init(
+        id: String? = nil,
         gymId: String,
         memberId: String,
         month: String,
@@ -25,10 +30,12 @@ public struct MemberPlanHistory: Identifiable, Codable, Hashable, Sendable {
         planName: String? = nil,
         billingCycle: BillingCycle,
         fee: MemberFee,
-        createdAt: Double = Date().timeIntervalSince1970
+        createdAt: Double = Date().timeIntervalSince1970,
+        reason: String? = nil,
+        changedBy: String? = nil
     ) {
-        // One entry per member per month: a second change in the same month replaces the first.
-        self.id = "\(memberId)_\(month)"
+        // The joining entry is keyed by month. A plan change passes its own id so earlier entries are kept.
+        self.id = id ?? "\(memberId)_\(month)"
         self.gymId = gymId
         self.memberId = memberId
         self.month = month
@@ -37,6 +44,8 @@ public struct MemberPlanHistory: Identifiable, Codable, Hashable, Sendable {
         self.billingCycle = billingCycle
         self.fee = fee
         self.createdAt = createdAt
+        self.reason = reason
+        self.changedBy = changedBy
     }
 
     /// "2026-12" for the month containing `epoch`, in UTC.
@@ -51,7 +60,7 @@ public struct MemberPlanHistory: Identifiable, Codable, Hashable, Sendable {
 
     /// The entry in force during `month`: the latest one at or before it.
     public static func entry(for month: String, in entries: [MemberPlanHistory]) -> MemberPlanHistory? {
-        entries.filter { $0.month <= month }.max { $0.month < $1.month }
+        entries.filter { $0.month <= month }.max { ($0.month, $0.createdAt) < ($1.month, $1.createdAt) }
     }
 
     /// Display name: the plan's name as it was then, or "Custom".

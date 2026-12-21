@@ -205,3 +205,19 @@ private func adjustment(_ total: Int, month: String) -> MemberBillAdjustment {
     #expect(DuesCalculator.charged(member: joinedDec16, history: [], now: epoch(month: 1, day: 15)) == 1000)
     #expect(DuesCalculator.charged(member: joinedDec16, history: [], now: epoch(month: 1, day: 18)) == 2000)
 }
+
+@Test func finalAmountWithASplitChargesExactlyThoseAmounts() {
+    let gross = MemberFee(cardio: 500, strength: 500, personal: 2000)
+    let d = MemberDiscount(gymId: "g", memberId: "m", kind: .final, value: 1500, split: MemberFee(cardio: 250, strength: 250, personal: 1000), fromMonth: "2026-09")
+    let net = MemberDiscount.net(of: gross, discounts: [d], firstMonth: "2026-09", lastMonth: "2026-09")
+    #expect(net == MemberFee(cardio: 250, strength: 250, personal: 1000))
+}
+
+@Test func finalAmountDoesNotStackWithItself() {
+    let gross = MemberFee(cardio: 500, strength: 500, personal: 2000)
+    let split = MemberFee(cardio: 250, strength: 250, personal: 1000)
+    let a = MemberDiscount(gymId: "g", memberId: "m", kind: .final, value: 1500, split: split, fromMonth: "2026-09")
+    let b = MemberDiscount(gymId: "g", memberId: "m", kind: .final, value: 1500, split: split, fromMonth: "2026-09")
+    let net = MemberDiscount.net(of: gross, discounts: [a, b], firstMonth: "2026-09", lastMonth: "2026-09")
+    #expect(net.total == 1500)
+}

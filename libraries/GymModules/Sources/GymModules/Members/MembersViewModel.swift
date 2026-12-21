@@ -25,6 +25,8 @@ public final class MembersViewModel {
 
     /// The gym's fee plans, offered when adding a member.
     public let plans: PlansViewModel
+    /// The signed-in user's email, recorded on plan changes.
+    public var changedBy: String?
     /// The gym's name, set by the app shell. Signs the reminder messages.
     public var gymName = ""
     /// Payments and dues, shown on the member detail screen and the Dues tab.
@@ -106,6 +108,8 @@ public final class MembersViewModel {
     }
 
     func updateMember(id: String, _ details: NewMember) async -> Bool {
+        var details = details
+        details.changedBy = changedBy
         do {
             try await repository.updateMember(id: id, details)
             await load()
@@ -115,6 +119,12 @@ public final class MembersViewModel {
             return false
         } catch MemberError.invalidFee {
             errorMessage = "Fees can't be negative."
+            return false
+        } catch MemberError.billPaid {
+            errorMessage = "That bill already has payments. Start the change from the next cycle, or delete its payments first."
+            return false
+        } catch MemberError.invalidEffectiveMonth {
+            errorMessage = "Pick the start of a billing cycle."
             return false
         } catch {
             logger.error("Updating member failed: \(error.localizedDescription)")

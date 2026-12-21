@@ -30,3 +30,17 @@ public final actor GymDatabase {
         }
     }
 }
+
+extension SQLContext {
+    /// Saves `object`, replacing the row with the same primary key.
+    ///
+    /// SkipSQL's `insert(upsert: true)` leaves NULL columns out of its `DO UPDATE SET` list, so setting an optional field
+    /// back to nil (an ended discount that runs again, a cleared note) would silently keep the old value.
+    /// Replacing the row writes every column.
+    func save<T: SQLCodable>(_ object: T) throws {
+        try transaction {
+            try delete(instances: [object])
+            try insert(object)
+        }
+    }
+}
