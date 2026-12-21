@@ -11,6 +11,7 @@ public struct ProfileView: View {
     let makeDeveloperViewModel: () -> DeveloperSettingsViewModel
     let gymSetup: GymSetupViewModel
     let themeStore: ThemeStore
+    let plans: PlansViewModel?
     @State var viewModel: DeveloperSettingsViewModel?
     @State var showingGym = false
     @State var showingAppearance = false
@@ -18,9 +19,11 @@ public struct ProfileView: View {
     public init(account: AuthAccount, onSignOut: @escaping () -> Void,
                 gymSetup: GymSetupViewModel,
                 themeStore: ThemeStore,
+                plans: PlansViewModel? = nil,
                 makeDeveloperViewModel: @escaping () -> DeveloperSettingsViewModel) {
         self.gymSetup = gymSetup
         self.themeStore = themeStore
+        self.plans = plans
         self.account = account
         self.onSignOut = onSignOut
         self.makeDeveloperViewModel = makeDeveloperViewModel
@@ -60,7 +63,7 @@ public struct ProfileView: View {
         }
         .background(theme.base.background.ignoresSafeArea())
         .sheet(isPresented: $showingGym) {
-            GymDetailsView(viewModel: gymSetup, canEdit: gymSetup.gym?.ownerUid == account.uid,
+            GymDetailsView(viewModel: gymSetup, canEdit: gymSetup.gym?.ownerUid == account.uid, plans: plans,
                            onClose: { showingGym = false })
         }
         .sheet(isPresented: $showingAppearance) {

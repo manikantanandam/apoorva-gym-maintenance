@@ -7,6 +7,7 @@ public struct GymDetailsView: View {
     @Environment(\.maniTheme) var theme
     @Bindable var viewModel: GymSetupViewModel
     let canEdit: Bool
+    let plans: PlansViewModel?
     let onClose: () -> Void
 
     @State var isEditing = false
@@ -15,10 +16,12 @@ public struct GymDetailsView: View {
     @State var phone = ""
     @State var address = ""
     @State var isSaving = false
+    @State var showingPlans = false
 
-    public init(viewModel: GymSetupViewModel, canEdit: Bool, onClose: @escaping () -> Void) {
+    public init(viewModel: GymSetupViewModel, canEdit: Bool, plans: PlansViewModel? = nil, onClose: @escaping () -> Void) {
         self.viewModel = viewModel
         self.canEdit = canEdit
+        self.plans = plans
         self.onClose = onClose
     }
 
@@ -44,6 +47,12 @@ public struct GymDetailsView: View {
             }
         }
         .background(theme.base.background)
+        .sheet(isPresented: $showingPlans) {
+            if let plans {
+                PlansView(viewModel: plans, onClose: { showingPlans = false })
+                    .task { await plans.load() }
+            }
+        }
     }
 
     @ViewBuilder
@@ -53,6 +62,11 @@ public struct GymDetailsView: View {
         row("Phone", gym.phone.isEmpty ? "-" : gym.phone)
         row("Address", gym.address.isEmpty ? "-" : gym.address)
         row("Created", Self.dateText(gym.createdAt))
+        if plans != nil {
+            ManiCard(padding: 0) {
+                GymIconRow(icon: .tray, title: "Plans", subtitle: "Fee plans for new members", action: { showingPlans = true })
+            }
+        }
         if canEdit {
             ManiButton("Edit") {
                 name = gym.name

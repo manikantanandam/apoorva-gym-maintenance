@@ -48,10 +48,17 @@ struct SignedInView: View {
             ProfileView(account: account, onSignOut: { container.sessionViewModel.signOut() },
                         gymSetup: setup,
                         themeStore: container.themeStore,
+                        plans: plansViewModel(setup),
                         makeDeveloperViewModel: { container.makeDeveloperSettingsViewModel() })
                 .tabItem { Label("Profile", systemImage: "person.crop.circle") }
         }
         .task(id: account.uid) { await setup.load(for: account) }
+    }
+
+    /// The gym's plans, shared with the Members tab; nil until a gym exists.
+    private func plansViewModel(_ setup: GymSetupViewModel) -> PlansViewModel? {
+        guard case .ready(let gymIds) = setup.state else { return nil }
+        return container.membersViewModel(gymId: gymIds[0], currency: setup.currency, gymName: setup.gym?.name ?? "").plans
     }
 
     /// The Members tab needs a gym, so it stays empty until Home has one.

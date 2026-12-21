@@ -6,7 +6,6 @@ public struct MembersView: View {
     @Environment(\.maniTheme) var theme
     @State var viewModel: MembersViewModel
     @State var showingAdd = false
-    @State var showingPlans = false
     @State var selectedId: String?
 
     public init(viewModel: MembersViewModel) {
@@ -15,9 +14,7 @@ public struct MembersView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            ManiAppBar(title: "Members", leading: {
-                Button("Plans") { showingPlans = true }
-            }, trailing: {
+            ManiAppBar(title: "Members", trailing: {
                 Button { showingAdd = true } label: {
                     Image(systemName: "plus")
                 }
@@ -33,9 +30,6 @@ public struct MembersView: View {
             await viewModel.plans.load()
             await viewModel.load()
             await viewModel.reports.load()
-        }
-        .sheet(isPresented: $showingPlans) {
-            PlansView(viewModel: viewModel.plans, onClose: { showingPlans = false })
         }
         .sheet(isPresented: $showingAdd) {
             AddMemberView(viewModel: viewModel, isPresented: $showingAdd)
