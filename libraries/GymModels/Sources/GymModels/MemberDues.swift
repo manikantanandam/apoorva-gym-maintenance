@@ -91,12 +91,14 @@ public enum DuesCalculator {
         var planFee: MemberFee
     }
 
-    /// Every cycle from the joining month up to and including the month of `now`, oldest first.
+    /// Every cycle that has begun by `now`, oldest first. A cycle begins on the member's joining day of its start month,
+    /// so one that starts later this month is not charged yet.
     static func cycles(member: Member, history: [MemberPlanHistory], discounts: [MemberDiscount] = [], adjustments: [MemberBillAdjustment] = [], now: Double) -> [Cycle] {
         let last = monthIndex(MemberPlanHistory.monthKey(for: now))
         var index = monthIndex(MemberPlanHistory.monthKey(for: member.joinedOn))
         var result: [Cycle] = []
         while index <= last {
+            if startDate(index, joinedOn: member.joinedOn) > now { break }
             let key = monthKey(index)
             let (cycle, planFee) = terms(for: key, member: member, history: history)
             let adjustment = adjustments.first { !$0.isDeleted && $0.month == key }
@@ -206,6 +208,18 @@ public enum DuesCalculator {
             return (entry.billingCycle, entry.fee)
         }
         return (member.billingCycle, member.fee)
+    }
+
+    /// When the cycle starting in month `index` begins: the joining day of that month (clamped in short months), at the joining time, UTC.
+    private static func startDate(_ index: Int, joinedOn: Double) -> Double {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
+        let joined = calendar.dateComponents([.day, .hour, .minute, .second], from: Date(timeIntervalSince1970: joinedOn))
+        let first = DateComponents(year: index / 12, month: index % 12 + 1, day: 1)
+        guard let firstDay = calendar.date(from: first), let length = calendar.range(of: .day, in: .month, for: firstDay)?.count else { return joinedOn }
+        let start = DateComponents(year: index / 12, month: index % 12 + 1, day: min(joined.day ?? 1, length),
+                                   hour: joined.hour ?? 0, minute: joined.minute ?? 0, second: joined.second ?? 0)
+        return calendar.date(from: start)?.timeIntervalSince1970 ?? joinedOn
     }
 
     /// Months counted from year 0, so adding a cycle length is plain addition.

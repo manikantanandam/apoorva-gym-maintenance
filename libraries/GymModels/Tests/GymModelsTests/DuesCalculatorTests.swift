@@ -5,10 +5,10 @@ import Foundation
 /// 1 Jan 2026 UTC.
 private let jan1: Double = 1_767_225_600
 
-private func epoch(month: Int) -> Double {
+private func epoch(month: Int, day: Int = 10, year: Int = 2026) -> Double {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
-    return calendar.date(from: DateComponents(year: 2026, month: month, day: 10))?.timeIntervalSince1970 ?? 0
+    return calendar.date(from: DateComponents(year: year, month: month, day: day))?.timeIntervalSince1970 ?? 0
 }
 
 private func member(cycle: BillingCycle = .monthly, total: Int = 1000) -> Member {
@@ -198,4 +198,10 @@ private func adjustment(_ total: Int, month: String) -> MemberBillAdjustment {
     let months = DuesCalculator.monthly(member: m, history: [], adjustments: [adjustment(400, month: "2026-01")], payments: [], year: 2026, now: epoch(month: 2))
     #expect(months[0].isAdjusted && months[0].charged == 400)
     #expect(!months[1].isAdjusted)
+}
+
+@Test func cycleIsChargedOnlyFromItsStartDay() {
+    let joinedDec16 = Member(gymId: "g", name: "A", joinedOn: epoch(month: 12, day: 16, year: 2025), fee: MemberFee(cardio: 1000))
+    #expect(DuesCalculator.charged(member: joinedDec16, history: [], now: epoch(month: 1, day: 15)) == 1000)
+    #expect(DuesCalculator.charged(member: joinedDec16, history: [], now: epoch(month: 1, day: 18)) == 2000)
 }

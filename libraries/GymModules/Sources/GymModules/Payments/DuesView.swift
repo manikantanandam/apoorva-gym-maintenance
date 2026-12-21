@@ -9,6 +9,8 @@ public struct DuesView: View {
     @State var viewModel: PaymentsViewModel
     let membersViewModel: MembersViewModel
     @State var selectedId: String?
+    /// The oldest unpaid cycle of each owing member, by member id.
+    @State var oldestPending: [String: PendingCycle] = [:]
 
     public init(viewModel: PaymentsViewModel, membersViewModel: MembersViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -30,12 +32,16 @@ public struct DuesView: View {
         .task {
             await membersViewModel.load()
             await viewModel.load()
+            await loadPending()
         }
         .sheet(isPresented: Binding(get: { selectedId != nil }, set: { if !$0 { selectedId = nil } })) {
             if let id = selectedId {
                 MemberDetailView(viewModel: membersViewModel, memberId: id, onClose: {
                     selectedId = nil
-                    Task { await viewModel.load() }
+                    Task {
+                        await viewModel.load()
+                        await loadPending()
+                    }
                 })
             }
         }
@@ -65,20 +71,106 @@ public struct DuesView: View {
                 )
             }
         } else {
-            ManiCard(padding: 0) {
-                VStack(spacing: 0) {
-                    ForEach(viewModel.owingRows) { row in
-                        ManiListRow(
-                            avatar: ManiAvatar(initials: row.member.initials),
-                            title: row.member.name,
-                            subtitle: "Paid \(viewModel.formatted(row.dues.paid)) of \(viewModel.formatted(row.dues.charged))",
-                            value: viewModel.formatted(row.dues.balance),
-                            status: row.dues.status == .partial ? ("Partial", .warning) : ("Unpaid", .error),
-                            action: { selectedId = row.member.id }
-                        )
+            VStack(spacing: ManiSpacing.md) {
+                ForEach(viewModel.owingRows) { row in
+                    dueCard(row)
+                }
+            }
+        }
+    }
+
+    private func dueCard(_ row: MemberDueRow) -> some View {
+        let dues = row.dues
+        let progress = dues.charged > 0 ? min(max(Double(dues.paid) / Double(dues.charged), 0), 1) : 0
+        let tint = dues.status == .partial ? theme.base.warning : theme.base.error
+        return Button(action: { selectedId = row.member.id }) {
+            ManiCard {
+                VStack(alignment: .leading, spacing: ManiSpacing.md) {
+                    HStack(spacing: ManiSpacing.md) {
+                        ManiAvatar(initials: row.member.initials)
+                        VStack(alignment: .leading, spacing: ManiSpacing.xs) {
+                            Text(row.member.name)
+                                .font(theme.typography.body)
+                                .foregroundStyle(theme.base.text)
+                            ManiStatusBadge(dues.status == .partial ? "Partial" : "Unpaid",
+                                            kind: dues.status == .partial ? .warning : .error, size: .compact)
+                        }
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: ManiSpacing.xs) {
+                            Text(viewModel.formatted(dues.balance))
+                                .font(theme.typography.kpiValue)
+                                .foregroundStyle(tint)
+                            Text("due")
+                                .font(theme.typography.secondary)
+                                .foregroundStyle(theme.base.textSecondary)
+                        }
+                    }
+                    ProgressView(value: progress)
+                        .tint(tint)
+                    HStack {
+                        Text("Paid \(viewModel.formatted(dues.paid)) of \(viewModel.formatted(dues.charged))")
+                            .font(theme.typography.secondary)
+                            .foregroundStyle(theme.base.textSecondary)
+                        Spacer()
+                    }
+                    if let cycle = oldestPending[row.member.id], let start = Self.cycleStart(cycle, joinedOn: row.member.joinedOn) {
+                        cycleFooter(cycle: cycle, start: start)
                     }
                 }
             }
         }
+        .buttonStyle(.plain)
+    }
+
+    /// The oldest unpaid cycle's start date and how long ago it began, coloured by how late it is.
+    private func cycleFooter(cycle: PendingCycle, start: Date) -> some View {
+        let days = max(Self.calendar.dateComponents([.day], from: start, to: Date()).day ?? 0, 0)
+        let late: Color = days > 30 ? theme.base.error : (days > 7 ? theme.base.warning : theme.base.textSecondary)
+        let length = cycle.months > 1 ? " · \(cycle.months) months" : ""
+        return HStack(spacing: ManiSpacing.sm) {
+            IconView(.calendar, size: 14, color: theme.base.textSecondary)
+            Text("Cycle \(Self.dateText(start))\(length)")
+                .font(theme.typography.secondary)
+                .foregroundStyle(theme.base.textSecondary)
+            Spacer()
+            Text(days == 0 ? "Due today" : (days == 1 ? "1 day passed" : "\(days) days passed"))
+                .font(theme.typography.secondary)
+                .foregroundStyle(late)
+        }
+        .padding(.top, ManiSpacing.sm)
+    }
+
+    private func loadPending() async {
+        var result: [String: PendingCycle] = [:]
+        for row in viewModel.owingRows {
+            if let first = await viewModel.pendingMonths(memberId: row.member.id).first {
+                result[row.member.id] = first
+            }
+        }
+        oldestPending = result
+    }
+
+    /// Cycles run on the member's joining day of the month, in UTC like the stored month keys.
+    private static let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? calendar.timeZone
+        return calendar
+    }()
+
+    /// The cycle's first day: its start month with the day-of-month the member joined on, kept inside short months.
+    private static func cycleStart(_ cycle: PendingCycle, joinedOn: Double) -> Date? {
+        let parts = cycle.startMonth.split(separator: "-")
+        guard parts.count == 2, let year = Int(parts[0]), let month = Int(parts[1]),
+              let first = calendar.date(from: DateComponents(year: year, month: month, day: 1)),
+              let length = calendar.range(of: .day, in: .month, for: first)?.count else { return nil }
+        let joinDay = calendar.component(.day, from: Date(timeIntervalSince1970: joinedOn))
+        return calendar.date(from: DateComponents(year: year, month: month, day: min(joinDay, length)))
+    }
+
+    private static func dateText(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "d MMM yyyy"
+        formatter.timeZone = calendar.timeZone
+        return formatter.string(from: date)
     }
 }
