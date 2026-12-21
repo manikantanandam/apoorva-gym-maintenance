@@ -49,7 +49,34 @@ public final class UserService: UserServiceProtocol {
         }
         var data = doc.data
         if data["id"] == nil { data["id"] = doc.id }
-        return try Firestore.Decoder().decode(AppUser.self, from: data)
+        // Firestore.Decoder is unavailable in Skip's Android Firestore; decode via JSON on both platforms.
+        let jsonData = try JSONSerialization.data(withJSONObject: Self.jsonSafe(data))
+        return try JSONDecoder().decode(AppUser.self, from: jsonData)
+    }
+
+    private static func jsonSafe(_ data: [String: Any]) -> [String: Any] {
+        func string(_ key: String) -> String { data[key] as? String ?? "" }
+        func number(_ key: String) -> Double {
+            switch data[key] {
+            case let value as Double: return value
+            case let value as Int: return Double(value)
+            case let value as Int64: return Double(value)
+            case let value as Float: return Double(value)
+            case let value as Date: return value.timeIntervalSince1970
+            default: return 0
+            }
+        }
+        return [
+            "id": string("id"),
+            "name": string("name"),
+            "email": string("email"),
+            "role": string("role"),
+            "status": string("status"),
+            "assignedGymIds": data["assignedGymIds"] as? [String] ?? [],
+            "createdAt": number("createdAt"),
+            "updatedTimestamp": number("updatedTimestamp"),
+            "isDeleted": data["isDeleted"] as? Bool ?? false
+        ]
     }
 }
 
