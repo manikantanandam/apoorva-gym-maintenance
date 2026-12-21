@@ -4,11 +4,26 @@ import GymRepository
 import ManiSwiftUIComponents
 
 /// Members who owe money, largest balance first. Tap one to see their payments and record a new one.
+enum DuesSort: CaseIterable {
+    case balance
+    case overdue
+    case name
+
+    var title: String {
+        switch self {
+        case .balance: "Highest due"
+        case .overdue: "Most overdue"
+        case .name: "Name"
+        }
+    }
+}
+
 public struct DuesView: View {
     @Environment(\.maniTheme) var theme
     @State var viewModel: PaymentsViewModel
     let membersViewModel: MembersViewModel
     @State var selectedId: String?
+    @State var sort: DuesSort = .balance
     /// Each owing member's unpaid cycles, oldest first, by member id.
     @State var pending: [String: [PendingCycle]] = [:]
 
@@ -23,6 +38,7 @@ public struct DuesView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: ManiSpacing.lg) {
                     hero
+                    sortBar
                     content
                 }
                 .padding(ManiSpacing.lg)
@@ -72,10 +88,40 @@ public struct DuesView: View {
             }
         } else {
             VStack(spacing: ManiSpacing.md) {
-                ForEach(viewModel.owingRows) { row in
+                ForEach(sortedRows) { row in
                     dueCard(row)
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var sortBar: some View {
+        if viewModel.owingRows.count > 1 {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: ManiSpacing.sm) {
+                    ForEach(DuesSort.allCases, id: \.self) { option in
+                        ManiChip(option.title, isSelected: sort == option) { sort = option }
+                    }
+                }
+            }
+        }
+    }
+
+    private var sortedRows: [MemberDueRow] {
+        let rows = viewModel.owingRows
+        switch sort {
+        case .balance:
+            return rows.sorted { $0.dues.balance > $1.dues.balance }
+        case .overdue:
+            // Oldest unpaid cycle first; members whose cycles have not loaded yet go last.
+            func start(_ row: MemberDueRow) -> Date {
+                guard let first = pending[row.member.id]?.first, let date = Self.cycleStart(first, joinedOn: row.member.joinedOn) else { return .distantFuture }
+                return date
+            }
+            return rows.sorted { start($0) < start($1) }
+        case .name:
+            return rows.sorted { $0.member.name.localizedCaseInsensitiveCompare($1.member.name) == .orderedAscending }
         }
     }
 
