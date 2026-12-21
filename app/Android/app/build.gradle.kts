@@ -35,8 +35,8 @@ android {
         jniLibs {
             keepDebugSymbols.add("**/*.so")
             pickFirsts.add("**/*.so")
-            // this option would compress JNI .so files and reduce overall size for Skip Fuse apps, but cost more at install time
-            //useLegacyPackaging = true
+            // compresses JNI .so files: the APK is much smaller for Skip Fuse apps, at the cost of more install time and disk
+            useLegacyPackaging = true
         }
     }
 

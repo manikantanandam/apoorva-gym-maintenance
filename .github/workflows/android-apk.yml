@@ -5,10 +5,12 @@ name: Android APK
 on:
   push:
     branches: [ "main" ]
+    tags: [ "v*" ]
     paths-ignore:
       - "docs/**"
       - "designs/**"
       - "**/*.md"
+  # A v* tag builds the release APK signed with the release keystore and publishes it as a normal GitHub Release.
   # Pull requests build the APK too (no publish) so Android-only compile errors, which the iOS CI can't see,
   # are caught before merge. A release build holds a macOS runner for ~1 h; a newer push cancels the older run.
   pull_request:
@@ -107,6 +109,26 @@ jobs:
             -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
 
+      # Tag builds sign with a real keystore so the APK can be shipped directly (sideload/WhatsApp/website).
+      # Secrets: ANDROID_KEYSTORE_B64 (base64 of the .jks), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD.
+      # Build.gradle reads app/Android/app/keystore.properties and otherwise falls back to the debug key.
+      - name: Write release keystore
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          [ -n "$KEYSTORE_B64" ] || { echo "::error::ANDROID_KEYSTORE_B64 not set; refusing to ship a debug-signed tag build"; exit 1; }
+          echo "$KEYSTORE_B64" | base64 --decode > app/Android/app/release.jks
+          {
+            echo "storeFile=release.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > app/Android/app/keystore.properties
+
       # Pull requests build debug (no R8, line-table debug info) to catch Android compile errors faster;
       # pushes to main and manual runs build the full release APK.
       - name: Build APK
@@ -136,7 +158,11 @@ jobs:
           OUT="gym-maintenance-${VERSION}-${GITHUB_RUN_NUMBER}-${SHA7}.apk"
           cp "$SRC" "$OUT"
           echo "file=$OUT" >> "$GITHUB_OUTPUT"
-          echo "tag=android-$SHA7" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=android-$SHA7" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
@@ -153,6 +179,15 @@ jobs:
             --target "$GITHUB_SHA" --prerelease \
             --title "Android ${{ steps.apk.outputs.tag }}" \
             --notes "Debug-signed release APK for commit $GITHUB_SHA"
+
+      - name: Publish GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "${{ steps.apk.outputs.file }}" \
+            --title "Gym Maintenance $GITHUB_REF_NAME" --generate-notes \
+            --notes "Release-signed arm64 APK"
 
       - name: Prune old Android pre-releases (keep 10)
         if: github.ref == 'refs/heads/main'
