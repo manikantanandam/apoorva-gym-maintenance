@@ -149,7 +149,7 @@ private func discount(_ value: Int, kind: DiscountKind = .percent, from: String,
 }
 
 @Test func discountIsSharedAcrossServices() {
-    let m = Member(gymId: "g", name: "A", joinedOn: jan1, fee: MemberFee(cardio: 500, strength: 300, personal: 200))
+    let m = Member(id: "m", gymId: "g", name: "A", joinedOn: jan1, fee: MemberFee(cardio: 500, strength: 300, personal: 200))
     let report = CategoryReport.make(members: [m], history: [], discounts: [discount(50, from: "2026-01")], payments: [], year: 2026, now: epoch(month: 1))
     #expect(report.figures(.cardio).charged == 250)
     #expect(report.figures(.personal).charged == 100)

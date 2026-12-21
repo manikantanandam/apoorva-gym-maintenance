@@ -5,12 +5,33 @@ public enum DiscountKind: String, Codable, Sendable, CaseIterable {
     case percent
     /// A fixed amount off each billing cycle, in whole units of the gym's currency.
     case amount
+    /// The member pays this fixed amount for each billing cycle; the discount is whatever that takes off the fee.
+    case final
 
     public var title: String {
         switch self {
         case .percent: "Percent"
-        case .amount: "Amount"
+        case .amount: "Discount amount"
+        case .final: "Final amount"
         }
+    }
+}
+
+/// One billing cycle a discount can start or stop at, with what it charges before any discount.
+public struct CycleChoice: Identifiable, Hashable, Sendable {
+    /// First and last month of the cycle, "yyyy-MM" in UTC.
+    public var startMonth: String
+    public var lastMonth: String
+    public var months: Int
+    /// The plan's fees for the cycle (or the adjusted fees), before discounts.
+    public var fee: MemberFee
+    public var id: String { startMonth }
+
+    public init(startMonth: String, lastMonth: String, months: Int, fee: MemberFee) {
+        self.startMonth = startMonth
+        self.lastMonth = lastMonth
+        self.months = months
+        self.fee = fee
     }
 }
 
@@ -25,6 +46,9 @@ public struct MemberDiscount: Identifiable, Codable, Hashable, Sendable {
     public var memberId: String
     public var kind: DiscountKind
     public var value: Int
+    /// For an `.amount` discount, how much of `value` comes off cardio, strength and personal training; for a `.final`
+    /// one, what each service is charged. Nil splits it in proportion to the cycle's fees.
+    public var split: MemberFee?
     /// First discounted month, "yyyy-MM" in UTC.
     public var fromMonth: String
     /// Last discounted month, or nil while the discount is running.
@@ -40,6 +64,7 @@ public struct MemberDiscount: Identifiable, Codable, Hashable, Sendable {
         memberId: String,
         kind: DiscountKind,
         value: Int,
+        split: MemberFee? = nil,
         fromMonth: String,
         toMonth: String? = nil,
         note: String? = nil,
@@ -52,6 +77,7 @@ public struct MemberDiscount: Identifiable, Codable, Hashable, Sendable {
         self.memberId = memberId
         self.kind = kind
         self.value = value
+        self.split = split
         self.fromMonth = fromMonth
         self.toMonth = toMonth
         self.note = note
@@ -69,10 +95,50 @@ public struct MemberDiscount: Identifiable, Codable, Hashable, Sendable {
         return month <= toMonth
     }
 
+    /// True when a billing cycle running from `firstMonth` to `lastMonth` ("yyyy-MM") gets this discount. A discount that
+    /// starts or stops in the middle of a cycle still applies to that cycle.
+    public func overlaps(firstMonth: String, lastMonth: String) -> Bool {
+        guard !isDeleted, fromMonth <= lastMonth else { return false }
+        guard let toMonth else { return true }
+        return toMonth >= firstMonth
+    }
+
+    /// What this discount takes off each service of `fee`, never more than that service charges.
+    public func cut(from fee: MemberFee) -> MemberFee {
+        if let split {
+            if kind == .amount {
+                return MemberFee(cardio: min(max(split.cardio, 0), fee.cardio), strength: min(max(split.strength, 0), fee.strength),
+                                 personal: min(max(split.personal, 0), fee.personal))
+            }
+            if kind == .final {
+                return MemberFee(cardio: max(fee.cardio - split.cardio, 0), strength: max(fee.strength - split.strength, 0),
+                                 personal: max(fee.personal - split.personal, 0))
+            }
+        }
+        return DuesCalculator.share(of: amountOff(fee.total), fee: fee)
+    }
+
     /// What this discount takes off a charge of `total`, never more than the charge itself.
     public func amountOff(_ total: Int) -> Int {
-        let off = kind == .percent ? total * min(max(value, 0), 100) / 100 : max(value, 0)
-        return min(off, max(total, 0))
+        let off: Int
+        switch kind {
+        case .percent: off = total * min(max(value, 0), 100) / 100
+        case .amount: off = max(value, 0)
+        case .final: off = total - max(value, 0)
+        }
+        return min(max(off, 0), max(total, 0))
+    }
+
+    /// What a cycle of `gross` fees costs after every discount in `discounts` that runs in `firstMonth`...`lastMonth`.
+    /// Together they never take a service below zero.
+    public static func net(of gross: MemberFee, discounts: [MemberDiscount], firstMonth: String, lastMonth: String) -> MemberFee {
+        var cut = MemberFee()
+        for discount in discounts where discount.overlaps(firstMonth: firstMonth, lastMonth: lastMonth) {
+            let part = discount.cut(from: gross)
+            cut = MemberFee(cardio: min(cut.cardio + part.cardio, gross.cardio), strength: min(cut.strength + part.strength, gross.strength),
+                            personal: min(cut.personal + part.personal, gross.personal))
+        }
+        return MemberFee(cardio: gross.cardio - cut.cardio, strength: gross.strength - cut.strength, personal: gross.personal - cut.personal)
     }
 
     /// "10% off" or "₹200 off", with the currency formatted like the rest of the app.
@@ -80,6 +146,7 @@ public struct MemberDiscount: Identifiable, Codable, Hashable, Sendable {
         switch kind {
         case .percent: "\(value)% off"
         case .amount: (currency == "INR" ? "₹\(value)" : "\(value) \(currency)") + " off"
+        case .final: "Pays " + (currency == "INR" ? "₹\(value)" : "\(value) \(currency)")
         }
     }
 

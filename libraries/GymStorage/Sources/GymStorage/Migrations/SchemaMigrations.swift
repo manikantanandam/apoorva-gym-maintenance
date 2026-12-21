@@ -75,6 +75,16 @@ enum SchemaMigrations {
             if existing.isEmpty {
                 try context.exec(sql: "ALTER TABLE \"\(table)\" ADD COLUMN billNumber TEXT")
             }
+        },
+        // v12: per-service discount amounts. Fresh installs already have them from v9.
+        { context in
+            let table = MemberDiscount.table.name
+            for column in ["cardioOff", "strengthOff", "personalOff"] {
+                let existing = try context.selectAll(sql: "SELECT name FROM pragma_table_info('\(table)') WHERE name = '\(column)'")
+                if existing.isEmpty {
+                    try context.exec(sql: "ALTER TABLE \"\(table)\" ADD COLUMN \(column) INTEGER NOT NULL DEFAULT 0")
+                }
+            }
         }
     ] }
 

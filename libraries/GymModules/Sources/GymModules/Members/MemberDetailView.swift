@@ -60,7 +60,7 @@ struct MemberDetailView: View {
                     PaymentHistoryView(viewModel: viewModel.payments, member: member, onClose: { showingPaymentHistory = false })
                 }
                 .sheet(isPresented: $showingDiscountForm, onDismiss: { Task { await reloadDues() } }) {
-                    DiscountFormView(viewModel: viewModel.payments, memberId: member.id, resuming: resumingDiscount,
+                    DiscountFormView(viewModel: viewModel.payments, member: member, planTitle: planTitle(member), resuming: resumingDiscount,
                                      onClose: { showingDiscountForm = false })
                 }
                 .sheet(isPresented: Binding(get: { endingDiscount != nil }, set: { if !$0 { endingDiscount = nil } }),
@@ -162,20 +162,35 @@ struct MemberDetailView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(discount.label(currency: viewModel.currency)).foregroundStyle(theme.base.text)
                                 Text(range(discount)).font(.footnote).foregroundStyle(theme.base.textSecondary)
+                                if let split = discount.split {
+                                    Text("Cardio \(viewModel.formatted(split.cardio)) · Strength \(viewModel.formatted(split.strength)) · PT \(viewModel.formatted(split.personal))")
+                                        .font(.footnote).foregroundStyle(theme.base.textSecondary)
+                                }
                                 if let note = discount.note {
                                     Text(note).font(.footnote).foregroundStyle(theme.base.textSecondary)
                                 }
                             }
                             Spacer()
-                            if discount.toMonth == nil {
-                                ManiChip("End") { endingDiscount = discount }
-                            } else {
-                                ManiChip("Resume") {
-                                    resumingDiscount = discount
-                                    showingDiscountForm = true
+                            HStack(spacing: ManiSpacing.sm) {
+                                if discount.toMonth == nil {
+                                    ManiChip("End") { endingDiscount = discount }
+                                } else {
+                                    ManiChip("Resume") {
+                                        resumingDiscount = discount
+                                        showingDiscountForm = true
+                                    }
+                                }
+                                ManiChip("Remove") {
+                                    Task {
+                                        viewModel.payments.errorMessage = nil
+                                        if await viewModel.payments.removeDiscount(id: discount.id) { await reloadDues() }
+                                    }
                                 }
                             }
                         }
+                    }
+                    if let message = viewModel.payments.errorMessage {
+                        Text(message).font(.footnote).foregroundStyle(theme.base.error)
                     }
                     ManiChip("Add discount") {
                         resumingDiscount = nil

@@ -61,6 +61,10 @@ public final class PaymentsViewModel {
         (try? await repository.discounts(memberId: memberId)) ?? []
     }
 
+    func cycleChoices(memberId: String) async -> [CycleChoice] {
+        (try? await repository.cycleChoices(memberId: memberId)) ?? []
+    }
+
     /// Returns true when the discount was saved, so the caller can dismiss its form.
     func addDiscount(memberId: String, _ details: NewDiscount) async -> Bool {
         do {
@@ -72,6 +76,9 @@ public final class PaymentsViewModel {
             return false
         } catch PaymentError.endBeforeStart {
             errorMessage = "The end month can't be before the start month."
+            return false
+        } catch PaymentError.billPaid {
+            errorMessage = Self.paidBillMessage
             return false
         } catch {
             logger.error("Adding discount failed: \(error.localizedDescription)")
@@ -89,9 +96,30 @@ public final class PaymentsViewModel {
         } catch PaymentError.endBeforeStart {
             errorMessage = "Pick a month after the discount started."
             return false
+        } catch PaymentError.billPaid {
+            errorMessage = Self.paidBillMessage
+            return false
         } catch {
             logger.error("Ending discount failed: \(error.localizedDescription)")
             errorMessage = "Could not end the discount."
+            return false
+        }
+    }
+
+    static let paidBillMessage = "A bill with this discount has payments. Delete those payments first to change the discount."
+
+    /// Returns true when the discount was removed.
+    func removeDiscount(id: String) async -> Bool {
+        do {
+            try await repository.removeDiscount(id: id)
+            await load()
+            return true
+        } catch PaymentError.billPaid {
+            errorMessage = Self.paidBillMessage
+            return false
+        } catch {
+            logger.error("Removing discount failed: \(error.localizedDescription)")
+            errorMessage = "Could not remove the discount."
             return false
         }
     }

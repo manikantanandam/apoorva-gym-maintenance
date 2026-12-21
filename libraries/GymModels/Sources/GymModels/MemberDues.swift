@@ -105,13 +105,38 @@ public enum DuesCalculator {
             let gross = adjustment?.fee ?? planFee
             // Discounts that cover the month the cycle starts come off together, never below zero. The cut is shared
             // across the services in proportion to their fees, so the service report stays consistent.
-            let off = min(gross.total, discounts.filter { $0.covers(month: key) }.reduce(0) { $0 + $1.amountOff(gross.total) })
-            let cut = share(of: off, fee: gross)
-            let net = MemberFee(cardio: gross.cardio - cut.cardio, strength: gross.strength - cut.strength, personal: gross.personal - cut.personal)
+            let lastKey = monthKey(index + cycle.months - 1)
+            let net = MemberDiscount.net(of: gross, discounts: discounts, firstMonth: key, lastMonth: lastKey)
+            let off = gross.total - net.total
             result.append(Cycle(start: index, months: cycle.months, amount: net.total, fee: net, discount: off, adjusted: adjustment != nil, planFee: planFee))
             index += cycle.months
         }
         return result
+    }
+
+    /// The cycles a discount can start or stop at: every cycle begun by `now`, plus the next one. Each starts on the
+    /// member's plan cycle boundary, so a discount lines up with the bills.
+    public static func cycleChoices(member: Member, history: [MemberPlanHistory], adjustments: [MemberBillAdjustment], now: Double) -> [CycleChoice] {
+        let begun = cycles(member: member, history: history, adjustments: adjustments, now: now)
+        var choices = begun.map { CycleChoice(startMonth: monthKey($0.start), lastMonth: monthKey($0.start + $0.months - 1), months: $0.months, fee: $0.fee) }
+        let next = (begun.last.map { $0.start + $0.months }) ?? monthIndex(MemberPlanHistory.monthKey(for: member.joinedOn))
+        let key = monthKey(next)
+        let (cycle, planFee) = terms(for: key, member: member, history: history)
+        let fee = adjustments.first { !$0.isDeleted && $0.month == key }?.fee ?? planFee
+        choices.append(CycleChoice(startMonth: key, lastMonth: monthKey(next + cycle.months - 1), months: cycle.months, fee: fee))
+        return choices
+    }
+
+    /// True when swapping `old` discounts for `new` ones would change a cycle that already has a payment on it.
+    /// A paid bill keeps the discount it was paid with; delete its payments first to change it.
+    public static func changesPaidCycle(member: Member, history: [MemberPlanHistory], old: [MemberDiscount], new: [MemberDiscount], adjustments: [MemberBillAdjustment], payments: [Payment], now: Double) -> Bool {
+        let before = settle(member: member, history: history, discounts: old, adjustments: adjustments, payments: payments, now: now)
+        let after = settle(member: member, history: history, discounts: new, adjustments: adjustments, payments: payments, now: now)
+        for item in before where item.paid > 0 {
+            guard let match = after.first(where: { $0.cycle.start == item.cycle.start }) else { return true }
+            if match.cycle.fee != item.cycle.fee { return true }
+        }
+        return false
     }
 
     /// Total charged from the joining month up to and including the month of `now`.
@@ -164,7 +189,7 @@ public enum DuesCalculator {
         }
     }
 
-    private static func share(of paid: Int, fee: MemberFee) -> MemberFee {
+    static func share(of paid: Int, fee: MemberFee) -> MemberFee {
         guard fee.total > 0, paid > 0 else { return MemberFee() }
         var parts = [fee.cardio * paid / fee.total, fee.strength * paid / fee.total, fee.personal * paid / fee.total]
         let leftover = paid - parts.reduce(0, +)
