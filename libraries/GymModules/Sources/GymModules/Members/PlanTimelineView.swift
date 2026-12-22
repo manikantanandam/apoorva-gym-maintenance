@@ -374,8 +374,9 @@ struct SetPlanSheet: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(PlanTimelineSection.dateRange(row)).font(.subheadline.weight(.semibold)).foregroundStyle(theme.base.text)
                 Spacer()
-                if changed { ManiStatusBadge("Changed", kind: .warning) }
-                else if row.isUpcoming { ManiStatusBadge("Next cycle", kind: .neutral) }
+                if changed {
+                    ManiStatusBadge("Changed", kind: .warning)
+                } else if row.isUpcoming { ManiStatusBadge("Next cycle", kind: .neutral) }
             }
             planMenu(for: row, title: label(row), fee: viewModel.formatted(row.isPaused ? 0 : row.gross))
             if changed, let was = saved(containing: row.startMonth) {
