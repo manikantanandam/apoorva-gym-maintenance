@@ -12,6 +12,6 @@ let package = Package(
     ],
     targets: [
         .target(name: "GymRepository", dependencies: [.product(name: "GymModels", package: "GymModels"), "GymStorage", "GymServices"]),
-        .testTarget(name: "GymRepositoryTests", dependencies: ["GymRepository", .product(name: "GymModels", package: "GymModels"), .product(name: "GymStorage", package: "GymStorage")]),
+        .testTarget(name: "GymRepositoryTests", dependencies: ["GymRepository", "GymServices", .product(name: "GymModels", package: "GymModels"), .product(name: "GymStorage", package: "GymStorage")]),
     ]
 )

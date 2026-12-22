@@ -20,6 +20,8 @@ public struct MemberPlanHistory: Identifiable, Codable, Hashable, Sendable {
     public var reason: String?
     /// Who made the change (their email), or nil when unknown.
     public var changedBy: String?
+    /// True when the member is paused from `month`: no plan, no charge, until their next entry. Fees are zero then.
+    public var isPaused: Bool
 
     public init(
         id: String? = nil,
@@ -32,7 +34,8 @@ public struct MemberPlanHistory: Identifiable, Codable, Hashable, Sendable {
         fee: MemberFee,
         createdAt: Double = Date().timeIntervalSince1970,
         reason: String? = nil,
-        changedBy: String? = nil
+        changedBy: String? = nil,
+        isPaused: Bool = false
     ) {
         // The joining entry is keyed by month. A plan change passes its own id so earlier entries are kept.
         self.id = id ?? "\(memberId)_\(month)"
@@ -46,6 +49,26 @@ public struct MemberPlanHistory: Identifiable, Codable, Hashable, Sendable {
         self.createdAt = createdAt
         self.reason = reason
         self.changedBy = changedBy
+        self.isPaused = isPaused
+    }
+
+    /// Entries saved before pausing existed have no `isPaused`; they decode as not paused.
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try values.decode(String.self, forKey: .id),
+            gymId: try values.decode(String.self, forKey: .gymId),
+            memberId: try values.decode(String.self, forKey: .memberId),
+            month: try values.decode(String.self, forKey: .month),
+            planId: try values.decodeIfPresent(String.self, forKey: .planId),
+            planName: try values.decodeIfPresent(String.self, forKey: .planName),
+            billingCycle: try values.decode(BillingCycle.self, forKey: .billingCycle),
+            fee: try values.decode(MemberFee.self, forKey: .fee),
+            createdAt: try values.decode(Double.self, forKey: .createdAt),
+            reason: try values.decodeIfPresent(String.self, forKey: .reason),
+            changedBy: try values.decodeIfPresent(String.self, forKey: .changedBy),
+            isPaused: try values.decodeIfPresent(Bool.self, forKey: .isPaused) ?? false
+        )
     }
 
     /// "2026-12" for the month containing `epoch`, in UTC.
@@ -64,5 +87,5 @@ public struct MemberPlanHistory: Identifiable, Codable, Hashable, Sendable {
     }
 
     /// Display name: the plan's name as it was then, or "Custom".
-    public var title: String { planName ?? "Custom" }
+    public var title: String { isPaused ? "Paused" : (planName ?? "Custom") }
 }

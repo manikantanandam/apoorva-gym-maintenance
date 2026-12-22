@@ -88,6 +88,10 @@ public protocol PaymentRepositoryProtocol: Sendable {
     func updateDiscount(id: String, _ details: NewDiscount) async throws -> MemberDiscount
     /// The billing cycles a discount can start or stop at, oldest first.
     func cycleChoices(memberId: String) async throws -> [CycleChoice]
+    /// The cycles a plan of `months` months can start from: the member's cycles without the ones that would run over a paid bill.
+    func planStartChoices(memberId: String, months: Int) async throws -> [CycleChoice]
+    /// One row per billing cycle (plus the next), each with its plan, offer, charge and paid status.
+    func planTimeline(memberId: String) async throws -> [PlanTimelineRow]
     /// Removes a discount. Refused while a bill it changed has payments.
     func removeDiscount(id: String) async throws
     /// Stops a discount after `lastMonth` ("yyyy-MM"). Later months are charged in full. Resume with a new discount.
@@ -106,7 +110,7 @@ public protocol PaymentRepositoryProtocol: Sendable {
     func dueRows() async throws -> [MemberDueRow]
 }
 
-/// Offline-first: reads and writes go to local SQLite. Firestore sync will be layered on later.
+/// Offline-first: reads and writes go to local SQLite. Firestore sync happens in the storage layer (`SyncEngine`).
 public final class PaymentRepository: PaymentRepositoryProtocol {
     private let storage: any PaymentStorageProtocol
     private let memberStorage: any MemberStorageProtocol
@@ -266,7 +270,7 @@ public final class PaymentRepository: PaymentRepositoryProtocol {
     }
 
     public func endDiscount(id: String, lastMonth: String) async throws {
-        guard var discount = try await discountStorage.getDiscount(id: id), !discount.isDeleted else {
+        guard let discount = try await discountStorage.getDiscount(id: id), !discount.isDeleted else {
             throw PaymentError.discountNotFound
         }
         guard lastMonth >= discount.fromMonth else { throw PaymentError.endBeforeStart }
@@ -288,21 +292,50 @@ public final class PaymentRepository: PaymentRepositoryProtocol {
             member: member,
             history: try await historyStorage.getHistory(memberId: memberId),
             adjustments: try await adjustmentStorage.getAdjustments(memberId: memberId),
+            discounts: try await discountStorage.getDiscounts(memberId: memberId),
+            payments: try await storage.getPayments(memberId: memberId),
+            now: Date().timeIntervalSince1970
+        )
+    }
+
+    public func planTimeline(memberId: String) async throws -> [PlanTimelineRow] {
+        guard let member = try await memberStorage.getMember(id: memberId), !member.isDeleted else {
+            throw PaymentError.memberNotFound
+        }
+        return DuesCalculator.timeline(
+            member: member,
+            history: try await historyStorage.getHistory(memberId: memberId),
+            discounts: try await discountStorage.getDiscounts(memberId: memberId),
+            adjustments: try await adjustmentStorage.getAdjustments(memberId: memberId),
+            payments: try await storage.getPayments(memberId: memberId),
+            now: Date().timeIntervalSince1970
+        )
+    }
+
+    public func planStartChoices(memberId: String, months: Int) async throws -> [CycleChoice] {
+        guard let member = try await memberStorage.getMember(id: memberId), !member.isDeleted else {
+            throw PaymentError.memberNotFound
+        }
+        return DuesCalculator.startChoices(
+            member: member,
+            history: try await historyStorage.getHistory(memberId: memberId),
+            discounts: try await discountStorage.getDiscounts(memberId: memberId),
+            adjustments: try await adjustmentStorage.getAdjustments(memberId: memberId),
+            payments: try await storage.getPayments(memberId: memberId),
+            cycleMonths: months,
             now: Date().timeIntervalSince1970
         )
     }
 
     public func removeDiscount(id: String) async throws {
-        guard var discount = try await discountStorage.getDiscount(id: id), !discount.isDeleted else {
+        guard let discount = try await discountStorage.getDiscount(id: id), !discount.isDeleted else {
             throw PaymentError.discountNotFound
         }
         guard let member = try await memberStorage.getMember(id: discount.memberId), !member.isDeleted else {
             throw PaymentError.memberNotFound
         }
         try await ensureUnpaid(member: member, replacing: discount, with: nil)
-        discount.deletedAt = Date().timeIntervalSince1970
-        discount.updatedAt = discount.deletedAt ?? discount.updatedAt
-        try await discountStorage.saveDiscount(discount)
+        try await discountStorage.markAsDeleted(id: id)
     }
 
     /// A bill that has payments keeps its discount. Throws `billPaid` when swapping `old` for `new` would change one.
@@ -351,11 +384,8 @@ public final class PaymentRepository: PaymentRepositoryProtocol {
 
     public func revertAdjustment(memberId: String, month: String) async throws {
         guard let terms = try await billTerms(memberId: memberId, month: month) else { throw PaymentError.noBillForMonth }
-        guard var existing = terms.adjustment else { return }
-        let now = Date().timeIntervalSince1970
-        existing.deletedAt = now
-        existing.updatedAt = now
-        try await adjustmentStorage.saveAdjustment(existing)
+        guard let existing = terms.adjustment else { return }
+        try await adjustmentStorage.markAsDeleted(id: existing.id)
     }
 
     public func categoryReport(year: Int) async throws -> CategoryReport {

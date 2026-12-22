@@ -1,6 +1,7 @@
 import SwiftUI
 import GymModels
 import GymModules
+import GymServices
 import ManiSwiftUIComponents
 
 /// The app's root view. Shows the screen for the current auth state; tabs for the other modules are added as they are built.
@@ -26,6 +27,10 @@ public struct MainView: View {
         }
         .maniTheme(from: container.themeStore)
         .task { await session.observe() }
+        #if !os(Android)
+        // SwiftUI apps don't get Firebase's URL swizzling, so the Google sign-in redirect must be forwarded by hand.
+        .onOpenURL { url in AuthService.handleOpenURL(url) }
+        #endif
     }
 }
 
@@ -33,6 +38,7 @@ public struct MainView: View {
 struct SignedInView: View {
     let container: AppContainer
     let account: AuthAccount
+    @Environment(\.scenePhase) var scenePhase
 
     var body: some View {
         let setup = container.gymSetupViewModel
@@ -49,10 +55,35 @@ struct SignedInView: View {
                         gymSetup: setup,
                         themeStore: container.themeStore,
                         plans: plansViewModel(setup),
+                        sync: syncViewModel(setup),
                         makeDeveloperViewModel: { container.makeDeveloperSettingsViewModel() })
                 .tabItem { Label("Profile", systemImage: "person.crop.circle") }
         }
         .task(id: account.uid) { await setup.load(for: account) }
+        .task(id: "\(account.uid) \(syncTrigger(setup))") { container.identify(uid: account.uid, gymId: gymId(setup)) }
+        // Once the gym is known, and again each time the app comes back to the foreground.
+        .task(id: syncTrigger(setup)) { await syncNow(setup) }
+    }
+
+    private func gymId(_ setup: GymSetupViewModel) -> String? {
+        guard case .ready(let gymIds) = setup.state else { return nil }
+        return gymIds[0]
+    }
+
+    private func syncTrigger(_ setup: GymSetupViewModel) -> String {
+        guard case .ready(let gymIds) = setup.state else { return "" }
+        return "\(gymIds[0]) \(scenePhase == .active)"
+    }
+
+    private func syncNow(_ setup: GymSetupViewModel) async {
+        guard scenePhase == .active, case .ready(let gymIds) = setup.state else { return }
+        await container.membersViewModel(gymId: gymIds[0], currency: setup.currency, gymName: setup.gym?.name ?? "").sync()
+    }
+
+    /// Drives the Profile sync row; nil until a gym exists.
+    private func syncViewModel(_ setup: GymSetupViewModel) -> MembersViewModel? {
+        guard case .ready(let gymIds) = setup.state else { return nil }
+        return container.membersViewModel(gymId: gymIds[0], currency: setup.currency, gymName: setup.gym?.name ?? "")
     }
 
     /// The gym's plans, shared with the Members tab; nil until a gym exists.

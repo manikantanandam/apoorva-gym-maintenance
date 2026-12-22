@@ -12,6 +12,7 @@ public struct ProfileView: View {
     let gymSetup: GymSetupViewModel
     let themeStore: ThemeStore
     let plans: PlansViewModel?
+    let sync: MembersViewModel?
     @State var viewModel: DeveloperSettingsViewModel?
     @State var showingGym = false
     @State var showingAppearance = false
@@ -20,10 +21,12 @@ public struct ProfileView: View {
                 gymSetup: GymSetupViewModel,
                 themeStore: ThemeStore,
                 plans: PlansViewModel? = nil,
+                sync: MembersViewModel? = nil,
                 makeDeveloperViewModel: @escaping () -> DeveloperSettingsViewModel) {
         self.gymSetup = gymSetup
         self.themeStore = themeStore
         self.plans = plans
+        self.sync = sync
         self.account = account
         self.onSignOut = onSignOut
         self.makeDeveloperViewModel = makeDeveloperViewModel
@@ -39,6 +42,10 @@ public struct ProfileView: View {
                         VStack(spacing: 0) {
                             if let gym = gymSetup.gym {
                                 GymIconRow(icon: .store, title: gym.name, subtitle: "Gym details", action: { showingGym = true })
+                            }
+                            if let sync, sync.syncFromRemote != nil {
+                                GymIconRow(icon: .sync, title: "Sync", subtitle: Self.syncSubtitle(sync),
+                                           action: { Task { await sync.sync() } })
                             }
                             GymIconRow(icon: .palette, title: "Appearance",
                                        subtitle: "\(themeStore.preference.accent.title) · \(themeStore.preference.style.title)",
@@ -74,6 +81,16 @@ public struct ProfileView: View {
                 DeveloperSettingsView(viewModel: viewModel, onClose: { self.viewModel = nil })
             }
         }
+    }
+
+    /// What the Sync row says: working, failed (with the first error), the last success, or not yet.
+    static func syncSubtitle(_ sync: MembersViewModel) -> String {
+        if sync.isSyncing { return "Syncing…" }
+        if let failure = sync.lastSyncFailures.first { return "Failed · \(failure) · Tap to retry" }
+        guard let last = sync.lastSyncedAt else { return "Not synced yet · Tap to sync" }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "d MMM, h:mm a"
+        return "Up to date · \(formatter.string(from: last))"
     }
 
     private var header: some View {

@@ -15,9 +15,15 @@ public protocol PaymentStorageProtocol: Sendable {
 
 public final actor PaymentLocalStorage: PaymentStorageProtocol {
     private let database: GymDatabase
+    /// Called after every local write, so the change can be mirrored to Firestore. Not called for remote changes.
+    private let onSave: (@Sendable (Payment) -> Void)?
+    /// Deletes wait for Firestore first (see `saveDeletion`). Nil keeps them local.
+    private let remoteWrite: (@Sendable (Payment) async -> RemoteWriteResult)?
 
-    public init(database: GymDatabase) {
+    public init(database: GymDatabase, onSave: (@Sendable (Payment) -> Void)? = nil, remoteWrite: (@Sendable (Payment) async -> RemoteWriteResult)? = nil) {
         self.database = database
+        self.onSave = onSave
+        self.remoteWrite = remoteWrite
     }
 
     public func getPayments(gymId: String) async throws -> [Payment] {
@@ -44,6 +50,7 @@ public final actor PaymentLocalStorage: PaymentStorageProtocol {
         _ = try await database.withContext { context in
             try context.save(payment)
         }
+        onSave?(payment)
     }
 
     public func markAsDeleted(id: String) async throws {
@@ -51,6 +58,16 @@ public final actor PaymentLocalStorage: PaymentStorageProtocol {
         let now = Date().timeIntervalSince1970
         payment.deletedAt = now
         payment.updatedAt = now
-        try await savePayment(payment)
+        try await saveDeletion(payment)
+    }
+
+    /// Firestore first, then the local copy: a delete the server refuses changes nothing here, and one it accepts (or
+    /// holds for when we're back online) is applied locally without a second push.
+    private func saveDeletion(_ payment: Payment) async throws {
+        guard let remoteWrite else { return try await savePayment(payment) }
+        if case .rejected(let message) = await remoteWrite(payment) { throw RemoteWriteError.rejected(message) }
+        _ = try await database.withContext { context in
+            try context.save(payment)
+        }
     }
 }

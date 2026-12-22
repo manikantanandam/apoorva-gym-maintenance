@@ -39,4 +39,6 @@ MVP features:
 
 ## Working rules (user preference)
 
+- Scope is controlled in `docs/09-requirements-tracker.md`. Add or change a requirement there first, record settled design choices in `docs/decisions/`, and check both before starting work. Don't add features that aren't tracked.
 - Do not run `scripts/build.sh` after code changes. Run it only when the user asks.
+- The View Member screen (design and functionality) is locked: see `docs/decisions/members-plans-billing.md`. Don't change it unless the user asks.

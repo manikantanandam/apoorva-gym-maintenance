@@ -13,9 +13,15 @@ public protocol MemberStorageProtocol: Sendable {
 
 public final actor MemberLocalStorage: MemberStorageProtocol {
     private let database: GymDatabase
+    /// Called after every local write, so the change can be mirrored to Firestore. Not called for remote changes.
+    private let onSave: (@Sendable (Member) -> Void)?
+    /// Deletes wait for Firestore first (see `saveDeletion`). Nil keeps them local.
+    private let remoteWrite: (@Sendable (Member) async -> RemoteWriteResult)?
 
-    public init(database: GymDatabase) {
+    public init(database: GymDatabase, onSave: (@Sendable (Member) -> Void)? = nil, remoteWrite: (@Sendable (Member) async -> RemoteWriteResult)? = nil) {
         self.database = database
+        self.onSave = onSave
+        self.remoteWrite = remoteWrite
     }
 
     public func getMembers(gymId: String) async throws -> [Member] {
@@ -37,6 +43,7 @@ public final actor MemberLocalStorage: MemberStorageProtocol {
         _ = try await database.withContext { context in
             try context.save(member)
         }
+        onSave?(member)
     }
 
     public func markAsDeleted(id: String) async throws {
@@ -44,6 +51,16 @@ public final actor MemberLocalStorage: MemberStorageProtocol {
         let now = Date().timeIntervalSince1970
         member.deletedAt = now
         member.updatedAt = now
-        try await saveMember(member)
+        try await saveDeletion(member)
+    }
+
+    /// Firestore first, then the local copy: a delete the server refuses changes nothing here, and one it accepts (or
+    /// holds for when we're back online) is applied locally without a second push.
+    private func saveDeletion(_ member: Member) async throws {
+        guard let remoteWrite else { return try await saveMember(member) }
+        if case .rejected(let message) = await remoteWrite(member) { throw RemoteWriteError.rejected(message) }
+        _ = try await database.withContext { context in
+            try context.save(member)
+        }
     }
 }

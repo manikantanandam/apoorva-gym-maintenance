@@ -3,6 +3,7 @@ import SkipFuse
 import Observation
 import GymModels
 import GymRepository
+import GymServices
 import ManiLogger
 
 private let logger = AppLogger(category: .ui)
@@ -16,6 +17,9 @@ public final class PaymentsViewModel {
     public var errorMessage: String?
     /// The gym's currency, set by the app shell from `Gym.currency`.
     public var currency = "INR"
+
+    /// Set by the app shell; silent until then.
+    public var analytics: AnalyticsServicing = NoOpAnalyticsService()
 
     private let repository: any PaymentRepositoryProtocol
 
@@ -65,6 +69,14 @@ public final class PaymentsViewModel {
         (try? await repository.cycleChoices(memberId: memberId)) ?? []
     }
 
+    func planTimeline(memberId: String) async -> [PlanTimelineRow] {
+        (try? await repository.planTimeline(memberId: memberId)) ?? []
+    }
+
+    func planStartChoices(memberId: String, months: Int) async -> [CycleChoice] {
+        (try? await repository.planStartChoices(memberId: memberId, months: months)) ?? []
+    }
+
     /// Returns true when the discount was saved, so the caller can dismiss its form.
     func addDiscount(memberId: String, _ details: NewDiscount) async -> Bool {
         do {
@@ -90,7 +102,7 @@ public final class PaymentsViewModel {
     /// Returns true when the discount was changed.
     func updateDiscount(id: String, _ details: NewDiscount) async -> Bool {
         do {
-            try await repository.updateDiscount(id: id, details)
+            _ = try await repository.updateDiscount(id: id, details)
             await load()
             return true
         } catch PaymentError.invalidDiscount {
@@ -198,6 +210,7 @@ public final class PaymentsViewModel {
     func addPayment(memberId: String, _ details: NewPayment) async -> Bool {
         do {
             try await repository.addPayment(memberId: memberId, details)
+            analytics.log(.paymentRecorded(mode: details.mode.rawValue, months: 1))
             await load()
             return true
         } catch PaymentError.invalidAmount {
@@ -214,6 +227,7 @@ public final class PaymentsViewModel {
     func addPayments(memberId: String, _ details: [NewPayment]) async -> Bool {
         do {
             try await repository.addPayments(memberId: memberId, details)
+            if let first = details.first { analytics.log(.paymentRecorded(mode: first.mode.rawValue, months: details.count)) }
             await load()
             return true
         } catch PaymentError.invalidAmount {
@@ -230,6 +244,10 @@ public final class PaymentsViewModel {
         do {
             try await repository.deletePayment(id: id)
             await load()
+        } catch RemoteWriteError.rejected(let message) {
+            // Firestore refused it, so the payment is still there on this phone too.
+            logger.error("Server refused the payment delete: \(message)")
+            errorMessage = "The server refused the delete. Check your sign-in and connection, then try again."
         } catch {
             logger.error("Deleting payment failed: \(error.localizedDescription)")
             errorMessage = "Could not delete the payment."

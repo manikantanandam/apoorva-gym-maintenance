@@ -3,13 +3,30 @@ import GymModels
 import GymRepository
 import ManiSwiftUIComponents
 
-/// Gives a member a discount from one of their billing cycles. Starts and ends line up with the plan's cycles, and the
-/// form shows what the first affected bill becomes. Leave "Ends" off to keep it going until it is ended later.
+/// The plan card a discount is for: the plan and the cycles it covers, from the member's timeline.
+struct PlanDiscountCard {
+    var planName: String
+    var billingCycle: BillingCycle
+    /// Oldest first.
+    var rows: [PlanTimelineRow]
+    /// True for the plan running now: a new discount then runs on with it, with no end.
+    var isCurrent: Bool
+
+    init(group: PlanTimelineGroup, isCurrent: Bool) {
+        self.planName = group.first.planName ?? "Custom"
+        self.billingCycle = group.first.billingCycle
+        self.rows = group.rows
+        self.isCurrent = isCurrent
+    }
+}
+
+/// Gives a member a discount on one of their plans. It covers every unpaid cycle of the plan card, so there are no cycles
+/// to pick: the form lists the cycles it reaches, and the first one's bill as it becomes.
 struct DiscountFormView: View {
     @Environment(\.maniTheme) var theme
     let viewModel: PaymentsViewModel
     let member: Member
-    let planTitle: String
+    let card: PlanDiscountCard
     /// The discount being edited, or nil for a fresh one. Editing is also how a discount is ended or resumed.
     let editing: MemberDiscount?
     let onClose: () -> Void
@@ -18,31 +35,40 @@ struct DiscountFormView: View {
     @State var value = ""
     @State var choices: [CycleChoice] = []
     @State var existing: [MemberDiscount] = []
-    @State var startId: String?
-    @State var hasEnd = false
-    @State var endId: String?
     @State var note = ""
     @State var splitByService = false
     @State var cardio = ""
     @State var strength = ""
     @State var personal = ""
     @State var isSaving = false
+    /// The last cycle that gets the discount, by row id. Nil: it runs on for as long as the plan does.
+    @State var lastRowId: String?
 
-    init(viewModel: PaymentsViewModel, member: Member, planTitle: String, editing: MemberDiscount?, onClose: @escaping () -> Void) {
+    init(viewModel: PaymentsViewModel, member: Member, card: PlanDiscountCard, editing: MemberDiscount?, onClose: @escaping () -> Void) {
         self.viewModel = viewModel
         self.member = member
-        self.planTitle = planTitle
+        self.card = card
         self.editing = editing
         self.onClose = onClose
         // Fill the form from the discount being edited right away, not after the cycles load, so nothing is lost.
         _kind = State(initialValue: editing?.kind ?? .final)
         _value = State(initialValue: editing.map { String($0.value) } ?? "")
         _note = State(initialValue: editing?.note ?? "")
-        _hasEnd = State(initialValue: editing?.toMonth != nil)
         _splitByService = State(initialValue: editing?.split != nil)
+        _lastRowId = State(initialValue: Self.initialLast(card: card, editing: editing))
         _cardio = State(initialValue: Self.text(editing?.split?.cardio))
         _strength = State(initialValue: Self.text(editing?.split?.strength))
         _personal = State(initialValue: Self.text(editing?.split?.personal))
+    }
+
+    /// A new discount on the running plan has no end; on an earlier plan it ends with the card. An edited one keeps its end.
+    private static func initialLast(card: PlanDiscountCard, editing: MemberDiscount?) -> String? {
+        if let editing {
+            guard let to = editing.toMonth else { return nil }
+            return card.rows.first { $0.startMonth <= to && to <= $0.lastMonth }?.id
+        }
+        if card.isCurrent { return nil }
+        return card.rows.last { !$0.isLocked }?.id
     }
 
     private static func text(_ amount: Int?) -> String {
@@ -96,40 +122,7 @@ struct DiscountFormView: View {
                         }
                         ManiInputField(label: "Reason", text: $note, placeholder: "Optional")
                     }
-                    GymSection("Billing cycles") {
-                        if choices.isEmpty {
-                            Text("No billing cycles yet.").foregroundStyle(theme.base.textSecondary)
-                        } else {
-                            if let editing {
-                                // The start of a running discount stays put, so the months it already covered keep it.
-                                HStack {
-                                    Text("Starts")
-                                    Spacer()
-                                    Text(selectedStart.map { title($0) } ?? editing.fromMonth).foregroundStyle(theme.base.textSecondary)
-                                }
-                                .foregroundStyle(theme.base.text)
-                            } else {
-                                Picker("Starts", selection: $startId) {
-                                    ForEach(choices) { choice in Text(title(choice)).tag(Optional(choice.id)) }
-                                }
-                                .foregroundStyle(theme.base.text)
-                            }
-                            Toggle("Ends", isOn: $hasEnd).foregroundStyle(theme.base.text)
-                            if hasEnd {
-                                Picker("Last discounted cycle", selection: $endId) {
-                                    ForEach(endChoices) { choice in Text(title(choice)).tag(Optional(choice.id)) }
-                                }
-                                .foregroundStyle(theme.base.text)
-                            }
-                            Text(editing != nil
-                                 ? "To give a discount from a later cycle, keep this one and use Add discount."
-                                 : hasEnd
-                                 ? "Applies to every billing cycle from the first to the last one chosen."
-                                 : "Applies from that cycle until you end it. A bill that already has payments can't change.")
-                                .font(.footnote)
-                                .foregroundStyle(theme.base.textSecondary)
-                        }
-                    }
+                    coveredSection
                     resultSection
                     if let message = viewModel.errorMessage {
                         Text(message).foregroundStyle(theme.base.error)
@@ -146,31 +139,80 @@ struct DiscountFormView: View {
             viewModel.errorMessage = nil
             choices = await viewModel.cycleChoices(memberId: member.id)
             existing = await viewModel.discounts(memberId: member.id).filter { $0.id != editing?.id }
-            // The cycle running now: the last one that has begun (the final choice is the next one).
-            startId = (choices.count > 1 ? choices[choices.count - 2] : choices.first)?.id
-            endId = startId
-            if let editing {
-                startId = choices.first { $0.startMonth <= editing.fromMonth && editing.fromMonth <= $0.lastMonth }?.id ?? choices.first?.id
-                if let to = editing.toMonth {
-                    endId = choices.first { $0.startMonth <= to && to <= $0.lastMonth }?.id ?? choices.last?.id
-                }
-            }
         }
     }
 
     // MARK: Sections
 
+    /// The plan the discount is for, with what it charges per cycle before any discount.
     private var planSection: some View {
-        GymSection("Current plan") {
+        let fee = selectedStart?.fee ?? MemberFee()
+        return GymSection("Discount for") {
             ManiKeyValueSummary(rows: [
-                ManiKeyValue("Plan", planTitle),
-                ManiKeyValue("Billing cycle", member.billingCycle.title),
-                ManiKeyValue("Cardio", viewModel.formatted(member.fee.cardio)),
-                ManiKeyValue("Strength", viewModel.formatted(member.fee.strength)),
-                ManiKeyValue("Personal training", viewModel.formatted(member.fee.personal)),
-                ManiKeyValue("Total per cycle", viewModel.formatted(member.fee.total))
+                ManiKeyValue("Plan", card.planName),
+                ManiKeyValue("Billing cycle", card.billingCycle.title),
+                ManiKeyValue("Cardio", viewModel.formatted(fee.cardio)),
+                ManiKeyValue("Strength", viewModel.formatted(fee.strength)),
+                ManiKeyValue("Personal training", viewModel.formatted(fee.personal)),
+                ManiKeyValue("Total per cycle", viewModel.formatted(selectedStart?.fee.total ?? card.rows.first?.gross ?? 0))
             ])
         }
+    }
+
+    /// The cycles the discount reaches, read only: the plan's unpaid cycles, then any a payment keeps out. Changing which
+    /// cycles belong to a plan is done in Change plan, not here.
+    private var coveredSection: some View {
+        GymSection("Applies to") {
+            ForEach(covered) { row in
+                let on = discounted.contains { $0.id == row.id }
+                Button { toggle(row) } label: {
+                    HStack {
+                        Image(systemName: on ? "checkmark.circle.fill" : "circle").foregroundStyle(on ? theme.base.text : theme.base.textSecondary)
+                        Text(PlanTimelineSection.dateRange(row)).foregroundStyle(on ? theme.base.text : theme.base.textSecondary)
+                        Spacer()
+                        if !on { Text("Full price").font(.footnote).foregroundStyle(theme.base.textSecondary) }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(PlanTimelineSection.dateRange(row)), \(on ? "discounted" : "full price")")
+            }
+            ForEach(excluded) { row in
+                HStack {
+                    Image(systemName: "lock").foregroundStyle(theme.base.textSecondary)
+                    Text(PlanTimelineSection.dateRange(row)).foregroundStyle(theme.base.textSecondary)
+                    Spacer()
+                    Text("Paid").font(.footnote).foregroundStyle(theme.base.textSecondary)
+                }
+            }
+            Text(footnote).font(.footnote).foregroundStyle(theme.base.textSecondary)
+        }
+    }
+
+    /// A discount is one run of cycles from the first, so a tap moves its end. Tapping a discounted cycle stops the
+    /// discount before it; tapping a full-price one extends the discount up to it. On the running plan, reaching the last
+    /// listed cycle means it runs on with new cycles. The first cycle always keeps it.
+    private func toggle(_ row: PlanTimelineRow) {
+        guard let at = covered.firstIndex(where: { $0.id == row.id }) else { return }
+        if discounted.contains(where: { $0.id == row.id }) {
+            if at > 0 { lastRowId = covered[at - 1].id }
+        } else {
+            lastRowId = (card.isCurrent && at == covered.count - 1) ? nil : row.id
+        }
+    }
+
+    /// The covered cycles up to and including the chosen last one; all of them when it runs on.
+    private var discounted: [PlanTimelineRow] {
+        guard let lastRowId, let at = covered.firstIndex(where: { $0.id == lastRowId }) else { return covered }
+        return Array(covered[...at])
+    }
+
+    private var footnote: String {
+        let tap = "Tap a cycle to stop the discount before it, or to extend it up to it."
+        if editing != nil { return tap + " Refused when it would change a bill that already has payments." }
+        return lastRowId == nil && card.isCurrent
+            ? tap + " As it is, it runs on with new cycles until you end it."
+            : tap + " Cycles after the last one are charged in full."
     }
 
     /// What the first discounted bill becomes, so the owner sees the final plan before saving.
@@ -197,12 +239,31 @@ struct DiscountFormView: View {
 
     // MARK: Helpers
 
-    private var selectedStart: CycleChoice? { choices.first { $0.id == startId } }
+    /// The cycles the discount reaches: an edited discount keeps its start and can end anywhere on the card; a new one takes the card's unpaid cycles
+    /// from the first open one, up to the first paid one after it (a discount can't run over a paid bill).
+    private var covered: [PlanTimelineRow] {
+        if let editing {
+            return card.rows.filter { $0.lastMonth >= editing.fromMonth }
+        }
+        guard let first = card.rows.firstIndex(where: { !$0.isLocked }) else { return [] }
+        return Array(card.rows[first...].prefix { !$0.isLocked })
+    }
 
-    /// Cycles from the chosen start onwards.
-    private var endChoices: [CycleChoice] {
-        guard let start = selectedStart else { return choices }
-        return choices.filter { $0.startMonth >= start.startMonth }
+    private var excluded: [PlanTimelineRow] {
+        card.rows.filter { row in !covered.contains { $0.id == row.id } && row.isLocked }
+    }
+
+    private var rangeFrom: String? { editing?.fromMonth ?? covered.first?.startMonth }
+
+    /// Nil runs on with the plan; otherwise the end of the chosen last cycle.
+    private var rangeTo: String? {
+        guard let lastRowId else { return nil }
+        return card.rows.first { $0.id == lastRowId }?.lastMonth
+    }
+
+    private var selectedStart: CycleChoice? {
+        guard let from = covered.first?.startMonth else { return nil }
+        return choices.first { $0.startMonth == from }
     }
 
     private var valueLabel: String {
@@ -269,16 +330,11 @@ struct DiscountFormView: View {
 
     private var enteredValue: Int { currentSplit?.total ?? Int(value.trimmingCharacters(in: .whitespaces)) ?? 0 }
 
-    private var selectedEnd: CycleChoice? {
-        guard hasEnd else { return nil }
-        return endChoices.first { $0.id == endId } ?? endChoices.first
-    }
-
     /// The discount as typed so far, for the preview. Nothing until something is entered.
     private func draft(_ start: CycleChoice) -> [MemberDiscount] {
         guard hasInput else { return [] }
         return [MemberDiscount(gymId: member.gymId, memberId: member.id, kind: kind, value: enteredValue, split: currentSplit,
-                               fromMonth: start.startMonth, toMonth: selectedEnd?.lastMonth)]
+                               fromMonth: rangeFrom ?? start.startMonth, toMonth: rangeTo)]
     }
 
     /// "Mar 2026", or "Jan - Mar 2026" for a longer cycle.
@@ -299,8 +355,8 @@ struct DiscountFormView: View {
             kind: kind,
             value: enteredValue,
             split: currentSplit,
-            fromMonth: editing?.fromMonth ?? start.startMonth,
-            toMonth: selectedEnd?.lastMonth,
+            fromMonth: rangeFrom ?? start.startMonth,
+            toMonth: rangeTo,
             note: note
         )
         let saved: Bool

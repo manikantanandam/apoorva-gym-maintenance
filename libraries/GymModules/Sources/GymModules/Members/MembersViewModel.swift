@@ -3,6 +3,7 @@ import SkipFuse
 import Observation
 import GymModels
 import GymRepository
+import GymServices
 import ManiLogger
 
 private let logger = AppLogger(category: .ui)
@@ -33,6 +34,18 @@ public final class MembersViewModel {
     public let payments: PaymentsViewModel
     /// Revenue and dues summaries for the Reports tab.
     public let reports: ReportsViewModel
+
+    /// Brings the local database up to date with Firestore and returns how many rows changed. Set by the app shell;
+    /// nil means this build doesn't sync.
+    public var syncFromRemote: (@Sendable (Bool) async -> Int)?
+
+    /// Lines like "members: <error>" for collections whose last sync failed. Set by the app shell.
+    /// Set by the app shell; silent until then.
+    public var analytics: AnalyticsServicing = NoOpAnalyticsService()
+    public var syncFailures: (@Sendable () async -> [String])?
+    public private(set) var isSyncing = false
+    public private(set) var lastSyncedAt: Date?
+    public private(set) var lastSyncFailures: [String] = []
 
     private let repository: any MemberRepositoryProtocol
 
@@ -88,10 +101,70 @@ public final class MembersViewModel {
         }
     }
 
+    /// Pulls what changed in Firestore (and uploads what's only local), then reloads every list if anything changed.
+    public func sync(force: Bool = false) async {
+        guard let syncFromRemote, !isSyncing else { return }
+        isSyncing = true
+        let changed = await syncFromRemote(force)
+        lastSyncFailures = await syncFailures?() ?? []
+        if lastSyncFailures.isEmpty { lastSyncedAt = Date() }
+        isSyncing = false
+        guard changed > 0 else { return }
+        await plans.load()
+        await load()
+        await payments.load()
+        await reports.load()
+    }
+
+    /// Puts the member on `planId` from the cycle starting in `fromMonth`. Returns true when saved, so the sheet can close.
+    func setPlan(memberId: String, planId: String, fromMonth: String, reason: String) async -> Bool {
+        await savePlan { try await self.repository.setPlan(memberId: memberId, planId: planId, fromMonth: fromMonth, reason: reason, changedBy: self.changedBy) }
+    }
+
+    /// Pauses the member from the cycle starting in `fromMonth`.
+    func pause(memberId: String, fromMonth: String, reason: String) async -> Bool {
+        await savePlan { try await self.repository.pause(memberId: memberId, fromMonth: fromMonth, reason: reason, changedBy: self.changedBy) }
+    }
+
+    /// Puts the member on `planId` (nil pauses) from `fromMonth` and on every later unpaid cycle.
+    func setPlanForUnpaid(memberId: String, planId: String?, fromMonth: String, reason: String) async -> Bool {
+        await savePlan { try await self.repository.setPlanForUnpaid(memberId: memberId, planId: planId, fromMonth: fromMonth, reason: reason, changedBy: self.changedBy) }
+    }
+
+    /// Saves every pick together. Returns true when saved, so the sheet can close.
+    func applyPlans(memberId: String, picks: [PlanPick], reason: String) async -> Bool {
+        await savePlan { try await self.repository.applyPlans(memberId: memberId, picks: picks, reason: reason, changedBy: self.changedBy) }
+    }
+
+    /// The timeline as it would be after `picks`, or nil when they can't be applied (the sheet keeps its last preview).
+    func previewPlans(memberId: String, picks: [PlanPick]) async -> [PlanTimelineRow]? {
+        try? await repository.previewPlans(memberId: memberId, picks: picks)
+    }
+
+    private func savePlan(_ work: () async throws -> Void) async -> Bool {
+        errorMessage = nil
+        do {
+            try await work()
+            await load()
+            return true
+        } catch MemberError.billPaid {
+            errorMessage = "A payment sits inside that plan's length. Pick a later cycle or a shorter plan."
+        } catch MemberError.invalidEffectiveMonth {
+            errorMessage = "That isn't the start of a billing cycle."
+        } catch MemberError.planNotFound {
+            errorMessage = "That plan no longer exists."
+        } catch {
+            logger.error("Setting the plan failed: \(error.localizedDescription)")
+            errorMessage = "Could not save the plan."
+        }
+        return false
+    }
+
     /// Returns true when the member was saved, so the caller can dismiss its form.
     func addMember(_ details: NewMember) async -> Bool {
         do {
             try await repository.addMember(details)
+            analytics.log(.memberAdded)
             await load()
             return true
         } catch MemberError.nameRequired {

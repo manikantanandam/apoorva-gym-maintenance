@@ -6,6 +6,8 @@ plugins {
     id("skip-build-plugin")
     // Turns src/<buildType>/google-services.json into the resources FirebaseApp reads on Android.
     id("com.google.gms.google-services") version "4.4.2" apply false
+    // Injects the Crashlytics build ID; without it Crashlytics throws at launch. Applied with google-services below.
+    id("com.google.firebase.crashlytics") version "3.0.2" apply false
 }
 
 skip {
@@ -16,6 +18,7 @@ skip {
 // missing; without it FirebaseBootstrap falls back to FakeAuthService.
 if (file("google-services.json").exists() || file("src/release/google-services.json").exists() || file("src/debug/google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
+    apply(plugin = "com.google.firebase.crashlytics")
 }
 
 kotlin {

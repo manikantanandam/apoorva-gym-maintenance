@@ -71,6 +71,97 @@ public struct PendingCycle: Identifiable, Hashable, Sendable {
     public var balance: Int { charged - paid }
 }
 
+/// One billing cycle of a member's timeline: which plan it is on, what it charges after offers, and whether it is paid.
+public struct PlanTimelineRow: Identifiable, Hashable, Sendable {
+    /// First and last month of the cycle, "yyyy-MM" in UTC.
+    public var startMonth: String
+    public var lastMonth: String
+    public var months: Int
+    /// The plan entry covering this cycle, or nil when no entry reaches back this far ("No plan set").
+    public var planId: String?
+    public var planName: String?
+    public var hasPlan: Bool
+    /// True when the member is paused for this cycle on purpose: no plan, nothing charged.
+    public var isPaused: Bool = false
+    /// Why the plan changed, from the plan history, e.g. "Moved to yearly". Who changed it is kept in the history but not shown.
+    public var note: String?
+    public var billingCycle: BillingCycle
+    /// What the plan (or a bill adjustment) charges before offers, and what the offers took off.
+    public var gross: Int
+    public var discount: Int
+    /// The offers (discounts) that apply to this cycle, oldest first. Each may also cover other cycles.
+    public var offers: [MemberDiscount]
+    public var paid: Int
+    /// True for the cycle that has not begun yet.
+    public var isUpcoming: Bool
+    /// The cycle's first and last day (UTC epoch). Cycles run from the member's joining day, so these are not month ends.
+    public var startDate: Double = 0
+    public var endDate: Double = 0
+
+    public var id: String { startMonth }
+    /// Charged after offers.
+    public var charged: Int { gross - discount }
+    public var balance: Int { charged - paid }
+    /// A cycle with a payment on it is locked: nothing that would change its bill is allowed.
+    public var isLocked: Bool { paid > 0 }
+    public var status: DueStatus {
+        if balance <= 0 { return .paid }
+        return paid > 0 ? .partial : .unpaid
+    }
+}
+
+/// A run of consecutive cycles on the same plan (or the same pause), shown as one card with a line per cycle.
+public struct PlanTimelineGroup: Identifiable, Hashable, Sendable {
+    public var rows: [PlanTimelineRow]
+
+    public var first: PlanTimelineRow { rows[0] }
+    public var last: PlanTimelineRow { rows[rows.count - 1] }
+    public var id: String { first.startMonth }
+    /// How many billing cycles the card covers, the upcoming one included.
+    public var cycles: Int { rows.count }
+    /// Cycles that have begun; the upcoming one is not billed yet, so it isn't in the totals.
+    public var billedCycles: Int { rows.filter { !$0.isUpcoming }.count }
+    public var totalCharged: Int { rows.filter { !$0.isUpcoming }.reduce(0) { $0 + $1.charged } }
+    /// Every offer touching a cycle in the run, once each, oldest first.
+    public var offers: [MemberDiscount] {
+        var seen = Set<String>()
+        return rows.flatMap { $0.offers }.filter { seen.insert($0.id).inserted }.sorted { $0.fromMonth < $1.fromMonth }
+    }
+    /// The first cycle that can still change, where plan changes and new offers start by default.
+    public var firstOpen: PlanTimelineRow? { rows.first { !$0.isLocked } }
+    public var isLocked: Bool { firstOpen == nil }
+
+    /// Clubs neighbours on the same plan, whatever their offers or paid state: a later monthly plan splits a quarterly
+    /// run in two, but an offer or a payment does not. Offers and payments show on the cycle lines instead.
+    public static func group(_ rows: [PlanTimelineRow]) -> [PlanTimelineGroup] {
+        var groups: [PlanTimelineGroup] = []
+        for row in rows {
+            if let last = groups.last?.last, canClub(last, row) {
+                groups[groups.count - 1].rows.append(row)
+            } else {
+                groups.append(PlanTimelineGroup(rows: [row]))
+            }
+        }
+        return groups
+    }
+
+    /// What the timeline shows: the groups, minus an upcoming cycle that only repeats the plan before it. The next cycle
+    /// gets a card of its own only when its plan changes (or a pause starts), so the owner can see what is scheduled.
+    public static func displayed(_ rows: [PlanTimelineRow]) -> [PlanTimelineGroup] {
+        var groups = group(rows)
+        if let last = groups.last, last.cycles > 1, last.last.isUpcoming {
+            groups[groups.count - 1].rows.removeLast()
+        }
+        return groups
+    }
+
+    private static func canClub(_ a: PlanTimelineRow, _ b: PlanTimelineRow) -> Bool {
+        a.hasPlan == b.hasPlan && a.isPaused == b.isPaused
+            && a.planId == b.planId && a.planName == b.planName
+            && a.billingCycle == b.billingCycle && a.months == b.months
+    }
+}
+
 /// Works out dues from a member's join date, their plan history and their payments.
 ///
 /// A charge falls due at the start of each billing cycle, beginning with the joining month. Its amount is the fee in force
@@ -121,15 +212,80 @@ public enum DuesCalculator {
 
     /// The cycles a discount can start or stop at: every cycle begun by `now`, plus the next one. Each starts on the
     /// member's plan cycle boundary, so a discount lines up with the bills.
-    public static func cycleChoices(member: Member, history: [MemberPlanHistory], adjustments: [MemberBillAdjustment], now: Double) -> [CycleChoice] {
+    /// With `payments`, each choice says whether its bill already has a payment (`isPaid`).
+    public static func cycleChoices(member: Member, history: [MemberPlanHistory], adjustments: [MemberBillAdjustment], discounts: [MemberDiscount] = [], payments: [Payment] = [], now: Double) -> [CycleChoice] {
         let begun = cycles(member: member, history: history, adjustments: adjustments, now: now)
-        var choices = begun.map { CycleChoice(startMonth: monthKey($0.start), lastMonth: monthKey($0.start + $0.months - 1), months: $0.months, fee: $0.fee, startDate: startDate($0.start, joinedOn: member.joinedOn)) }
+        let paidStarts = Set(settle(member: member, history: history, discounts: discounts, adjustments: adjustments, payments: payments, now: now).filter { $0.paid > 0 }.map { $0.cycle.start })
+        var choices = begun.map { CycleChoice(startMonth: monthKey($0.start), lastMonth: monthKey($0.start + $0.months - 1), months: $0.months, fee: $0.fee, startDate: startDate($0.start, joinedOn: member.joinedOn), isPaid: paidStarts.contains($0.start)) }
         let next = (begun.last.map { $0.start + $0.months }) ?? monthIndex(MemberPlanHistory.monthKey(for: member.joinedOn))
         let key = monthKey(next)
         let (cycle, planFee) = terms(for: key, member: member, history: history)
         let fee = adjustments.first { !$0.isDeleted && $0.month == key }?.fee ?? planFee
         choices.append(CycleChoice(startMonth: key, lastMonth: monthKey(next + cycle.months - 1), months: cycle.months, fee: fee, startDate: startDate(next, joinedOn: member.joinedOn)))
         return choices
+    }
+
+    /// The cycles a plan of `cycleMonths` months can start from. A start is dropped when the months it would bill
+    /// overlap a cycle that already has a payment, so a paid August hides August for every plan, and hides July for
+    /// a quarterly plan (July to September would run over it) while July stays open for a monthly one.
+    public static func startChoices(member: Member, history: [MemberPlanHistory], discounts: [MemberDiscount], adjustments: [MemberBillAdjustment], payments: [Payment], cycleMonths: Int, now: Double) -> [CycleChoice] {
+        let paidSpans = settle(member: member, history: history, discounts: discounts, adjustments: adjustments, payments: payments, now: now)
+            .filter { $0.paid > 0 }
+            .map { (first: $0.cycle.start, last: $0.cycle.start + $0.cycle.months - 1) }
+        return cycleChoices(member: member, history: history, adjustments: adjustments, now: now).filter { choice in
+            let first = monthIndex(choice.startMonth)
+            let last = first + max(cycleMonths, 1) - 1
+            return !paidSpans.contains { $0.first <= last && first <= $0.last }
+        }
+    }
+
+    private static func offers(covering first: String, lastKey last: String, among discounts: [MemberDiscount]) -> [MemberDiscount] {
+        discounts.filter { !$0.isDeleted && $0.overlaps(firstMonth: first, lastMonth: last) }.sorted { $0.fromMonth < $1.fromMonth }
+    }
+
+    private static func changeNote(_ entry: MemberPlanHistory) -> String? {
+        entry.reason
+    }
+
+    /// One row per billing cycle that has begun, plus the next one, each with the plan in force at its first month.
+    /// Unlike the bills themselves, a cycle before the member's first plan entry does not borrow that entry's plan:
+    /// it is flagged `hasPlan == false` so the owner sets it.
+    public static func timeline(member: Member, history: [MemberPlanHistory], discounts: [MemberDiscount], adjustments: [MemberBillAdjustment], payments: [Payment], now: Double) -> [PlanTimelineRow] {
+        var rows: [PlanTimelineRow] = settle(member: member, history: history, discounts: discounts, adjustments: adjustments, payments: payments, now: now).map { item in
+            let key = monthKey(item.cycle.start)
+            let entry = MemberPlanHistory.entry(for: key, in: history)
+            return PlanTimelineRow(
+                startMonth: key,
+                lastMonth: monthKey(item.cycle.start + item.cycle.months - 1),
+                months: item.cycle.months,
+                planId: entry?.planId,
+                planName: entry?.title,
+                hasPlan: entry != nil,
+                isPaused: entry?.isPaused ?? false,
+                note: entry.flatMap(changeNote),
+                billingCycle: terms(for: key, member: member, history: history).0,
+                gross: item.cycle.amount + item.cycle.discount,
+                discount: item.cycle.discount,
+                offers: offers(covering: key, lastKey: monthKey(item.cycle.start + item.cycle.months - 1), among: discounts),
+                paid: item.paid,
+                isUpcoming: false,
+                startDate: startDate(item.cycle.start, joinedOn: member.joinedOn),
+                endDate: startDate(item.cycle.start + item.cycle.months, joinedOn: member.joinedOn) - 86_400
+            )
+        }
+        let next = (rows.last.map { monthIndex($0.startMonth) + $0.months }) ?? monthIndex(MemberPlanHistory.monthKey(for: member.joinedOn))
+        let key = monthKey(next)
+        let (cycle, planFee) = terms(for: key, member: member, history: history)
+        let gross = adjustments.first { !$0.isDeleted && $0.month == key }?.fee ?? planFee
+        let lastKey = monthKey(next + cycle.months - 1)
+        let net = MemberDiscount.net(of: gross, discounts: discounts, firstMonth: key, lastMonth: lastKey)
+        let entry = MemberPlanHistory.entry(for: key, in: history)
+        rows.append(PlanTimelineRow(startMonth: key, lastMonth: lastKey, months: cycle.months, planId: entry?.planId, planName: entry?.title,
+                                    hasPlan: entry != nil, isPaused: entry?.isPaused ?? false, note: entry.flatMap(changeNote), billingCycle: cycle, gross: gross.total, discount: gross.total - net.total,
+                                    offers: offers(covering: key, lastKey: lastKey, among: discounts), paid: 0, isUpcoming: true,
+                                    startDate: startDate(next, joinedOn: member.joinedOn),
+                                    endDate: startDate(next + cycle.months, joinedOn: member.joinedOn) - 86_400))
+        return rows
     }
 
     /// True when adding `newHistory` entries would change a cycle that already has a payment. A paid bill keeps the
@@ -259,6 +415,8 @@ public enum DuesCalculator {
     /// recorded later), else what the member has now.
     private static func terms(for month: String, member: Member, history: [MemberPlanHistory]) -> (BillingCycle, MemberFee) {
         if let entry = MemberPlanHistory.entry(for: month, in: history) ?? history.min(by: { $0.month < $1.month }) {
+            // A pause bills nothing, one month at a time, so a plan picked later can start in any month.
+            if entry.isPaused { return (.monthly, MemberFee()) }
             return (entry.billingCycle, entry.fee)
         }
         return (member.billingCycle, member.fee)

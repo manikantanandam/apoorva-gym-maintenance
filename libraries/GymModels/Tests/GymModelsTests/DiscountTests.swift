@@ -319,3 +319,162 @@ private func entry(_ month: String, cycle: BillingCycle, fee: MemberFee, created
     calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
     #expect(choices.allSatisfy { calendar.component(.day, from: Date(timeIntervalSince1970: $0.startDate)) == 15 })
 }
+
+// MARK: Start choices skip paid bills
+
+/// Joined 1 Jul, monthly at 1000, August paid, now December.
+private func julyMemberWithAugustPaid() -> (Member, [Payment]) {
+    let m = member(joined: utc(2026, 7, 1))
+    let august = Payment(gymId: "g", memberId: m.id, amount: 1000, forMonth: "2026-08")
+    return (m, [august])
+}
+
+@Test func monthlyStartsSkipThePaidMonthButKeepJuly() {
+    let (m, payments) = julyMemberWithAugustPaid()
+    let choices = DuesCalculator.startChoices(member: m, history: [], discounts: [], adjustments: [], payments: payments, cycleMonths: 1, now: utc(2026, 12))
+    #expect(choices.map { $0.startMonth } == ["2026-07", "2026-09", "2026-10", "2026-11", "2026-12", "2027-01"])
+}
+
+@Test func longerPlansDropStartsThatWouldRunOverThePaidMonth() {
+    let (m, payments) = julyMemberWithAugustPaid()
+    let quarterly = DuesCalculator.startChoices(member: m, history: [], discounts: [], adjustments: [], payments: payments, cycleMonths: 3, now: utc(2026, 12))
+    // July (July to September) would run over the paid August, so a quarterly plan can't start there.
+    #expect(quarterly.map { $0.startMonth } == ["2026-09", "2026-10", "2026-11", "2026-12", "2027-01"])
+}
+
+@Test func nothingPaidMeansEveryCycleIsOffered() {
+    let m = member(joined: utc(2026, 7, 1))
+    let all = DuesCalculator.cycleChoices(member: m, history: [], adjustments: [], now: utc(2026, 12))
+    let choices = DuesCalculator.startChoices(member: m, history: [], discounts: [], adjustments: [], payments: [], cycleMonths: 3, now: utc(2026, 12))
+    #expect(choices.map { $0.startMonth } == all.map { $0.startMonth })
+}
+
+@Test func cycleChoicesMarkPaidBills() {
+    let (m, payments) = julyMemberWithAugustPaid()
+    let choices = DuesCalculator.cycleChoices(member: m, history: [], adjustments: [], payments: payments, now: utc(2026, 12))
+    #expect(choices.filter { $0.isPaid }.map { $0.startMonth } == ["2026-08"])
+}
+
+// MARK: Plan timeline
+
+private func entry(_ month: String, _ cycle: BillingCycle, _ cardio: Int, name: String = "Plan") -> MemberPlanHistory {
+    MemberPlanHistory(gymId: "g", memberId: "m", month: month, planName: name, billingCycle: cycle, fee: MemberFee(cardio: cardio))
+}
+
+@Test func timelineListsEveryCycleAndFlagsOnesBeforeTheFirstPlanEntry() {
+    let m = member(joined: utc(2026, 7, 1))
+    let rows = DuesCalculator.timeline(member: m, history: [entry("2026-08", .monthly, 1000)], discounts: [], adjustments: [], payments: [], now: utc(2026, 12))
+    #expect(rows.map { $0.startMonth } == ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12", "2027-01"])
+    #expect(rows.map { $0.hasPlan } == [false, true, true, true, true, true, true])
+    #expect(rows.last?.isUpcoming == true)
+}
+
+@Test func timelineShowsAMonthlyJulyThenAQuarterlyFromAugust() {
+    let m = member(joined: utc(2026, 7, 1))
+    let history = [entry("2026-07", .monthly, 1000, name: "Monthly"), entry("2026-08", .quarterly, 2700, name: "Quarterly")]
+    let rows = DuesCalculator.timeline(member: m, history: history, discounts: [], adjustments: [], payments: [], now: utc(2026, 12))
+    #expect(rows.map { $0.startMonth } == ["2026-07", "2026-08", "2026-11", "2027-02"])
+    #expect(rows.map { $0.months } == [1, 3, 3, 3])
+    #expect(rows.map { $0.planName } == ["Monthly", "Quarterly", "Quarterly", "Quarterly"])
+    #expect(rows.map { $0.charged } == [1000, 2700, 2700, 2700])
+}
+
+@Test func timelineShowsOffersAndPaidStatusPerCycle() {
+    let m = member(joined: utc(2026, 7, 1))
+    let history = [entry("2026-07", .monthly, 1000)]
+    let offer = discount(.percent, 50, from: "2026-09", to: "2026-09")
+    let paid = Payment(gymId: "g", memberId: m.id, amount: 1000, forMonth: "2026-07")
+    let rows = DuesCalculator.timeline(member: m, history: history, discounts: [offer], adjustments: [], payments: [paid], now: utc(2026, 10))
+    #expect(rows[0].status == .paid)
+    #expect(rows[0].isLocked)
+    #expect(rows[2].discount == 500 && rows[2].charged == 500 && rows[2].gross == 1000)
+    #expect(rows[1].isLocked == false)
+}
+
+@Test func timelineRowsCarryTheOffersThatCoverThem() {
+    let m = member(joined: utc(2026, 7, 1))
+    let history = [entry("2026-07", .monthly, 1000)]
+    let run = discount(.percent, 10, from: "2026-08", to: "2026-09")
+    let gone = discount(.percent, 20, from: "2026-08", deleted: true)
+    let rows = DuesCalculator.timeline(member: m, history: history, discounts: [run, gone], adjustments: [], payments: [], now: utc(2026, 10))
+    #expect(rows.map { $0.offers.count } == [0, 1, 1, 0, 0])
+    #expect(rows[1].offers.first?.id == run.id)
+}
+
+private func pausedEntry(_ month: String) -> MemberPlanHistory {
+    MemberPlanHistory(gymId: "g", memberId: "m", month: month, billingCycle: .monthly, fee: MemberFee(), isPaused: true)
+}
+
+@Test func aPausedStretchChargesNothingAndResumesOnTheChosenMonth() {
+    let m = member(joined: utc(2026, 7, 1))
+    let history = [entry("2026-07", .monthly, 1000), pausedEntry("2026-08"), entry("2026-10", .quarterly, 3000)]
+    let rows = DuesCalculator.timeline(member: m, history: history, discounts: [], adjustments: [], payments: [], now: utc(2026, 11))
+    #expect(rows.map { $0.startMonth } == ["2026-07", "2026-08", "2026-09", "2026-10", "2027-01"])
+    #expect(rows.map { $0.isPaused } == [false, true, true, false, false])
+    #expect(rows.map { $0.charged } == [1000, 0, 0, 3000, 3000])
+    #expect(DuesCalculator.charged(member: m, history: history, now: utc(2026, 11)) == 4000)
+}
+
+@Test func pausedCyclesAreNeverPendingAndTakeNoPayment() {
+    let m = member(joined: utc(2026, 7, 1))
+    let history = [entry("2026-07", .monthly, 1000), pausedEntry("2026-08")]
+    let pending = DuesCalculator.pending(member: m, history: history, payments: [payment(1000)], now: utc(2026, 9))
+    #expect(pending.isEmpty)
+    let rows = DuesCalculator.timeline(member: m, history: history, discounts: [], adjustments: [], payments: [payment(1000)], now: utc(2026, 9))
+    #expect(rows[1].isLocked == false)
+}
+
+@Test func aPausedEntryNamesItselfPausedAndOldEntriesDecodeAsNotPaused() throws {
+    #expect(pausedEntry("2026-08").title == "Paused")
+    let old = #"{"id":"a","gymId":"g","memberId":"m","month":"2026-08","billingCycle":"monthly","fee":{"cardio":1,"strength":0,"personal":0},"createdAt":1}"#
+    let decoded = try JSONDecoder().decode(MemberPlanHistory.self, from: Data(old.utf8))
+    #expect(decoded.isPaused == false)
+}
+
+@Test func cyclesClubByPlanAndOffersOrPaymentsDoNotSplitThem() {
+    let m = member(joined: utc(2026, 7, 1))
+    let history = [entry("2026-07", .monthly, 1000), pausedEntry("2026-11")]
+    let off = discount(.percent, 50, from: "2026-09", to: "2026-10")
+    let rows = DuesCalculator.timeline(member: m, history: history, discounts: [off], adjustments: [], payments: [payment(1000, month: "2026-07")], now: utc(2026, 12))
+    let groups = PlanTimelineGroup.group(rows)
+    // Jul to Oct stay one monthly card despite the payment and the offer; Nov, Dec and the upcoming cycle are one pause.
+    #expect(groups.map { $0.cycles } == [4, 3])
+    #expect(groups[0].totalCharged == 3000)
+    #expect(groups[0].offers.count == 1)
+    #expect(groups[0].firstOpen?.startMonth == "2026-08")
+}
+
+@Test func identicalUnpaidCyclesClubIntoOneCard() {
+    let m = member(joined: utc(2026, 7, 1))
+    let rows = DuesCalculator.timeline(member: m, history: [entry("2026-07", .monthly, 1000)], discounts: [], adjustments: [], payments: [], now: utc(2026, 9))
+    #expect(PlanTimelineGroup.group(rows).map { $0.cycles } == [4])
+    #expect(PlanTimelineGroup.group(rows)[0].totalCharged == 3000)
+}
+
+@Test func monthlyThenQuarterlyThenMonthlyAreThreeCards() {
+    let m = member(joined: utc(2026, 7, 1))
+    let history = [entry("2026-07", .monthly, 1000), entry("2026-08", .quarterly, 3000), entry("2027-02", .monthly, 1000)]
+    let rows = DuesCalculator.timeline(member: m, history: history, discounts: [], adjustments: [], payments: [], now: utc(2026, 12))
+    let groups = PlanTimelineGroup.group(rows)
+    #expect(groups.map { $0.cycles } == [1, 2, 1])
+    #expect(groups[1].first.startMonth == "2026-08" && groups[1].last.lastMonth == "2027-01")
+}
+
+@Test func timelineRowsCarryTheirFirstAndLastDay() {
+    let m = member(joined: utc(2026, 7, 15))
+    let rows = DuesCalculator.timeline(member: m, history: [entry("2026-07", .quarterly, 3000)], discounts: [], adjustments: [], payments: [], now: utc(2026, 8, 20))
+    #expect(rows[0].startDate == utc(2026, 7, 15))
+    #expect(rows[0].endDate == utc(2026, 10, 15) - 86_400)
+    #expect(rows[1].startDate == utc(2026, 10, 15))
+}
+
+@Test func theNextCycleShowsOnlyWhenItsPlanChanges() {
+    let m = member(joined: utc(2026, 7, 1))
+    let same = DuesCalculator.timeline(member: m, history: [entry("2026-07", .monthly, 1000)], discounts: [], adjustments: [], payments: [], now: utc(2026, 9))
+    #expect(PlanTimelineGroup.displayed(same).map { $0.cycles } == [3])
+    #expect(PlanTimelineGroup.displayed(same)[0].last.startMonth == "2026-09")
+
+    let history = [entry("2026-07", .monthly, 1000), entry("2026-10", .quarterly, 3000)]
+    let changing = DuesCalculator.timeline(member: m, history: history, discounts: [], adjustments: [], payments: [], now: utc(2026, 9))
+    #expect(PlanTimelineGroup.displayed(changing).map { $0.cycles } == [3, 1])
+}

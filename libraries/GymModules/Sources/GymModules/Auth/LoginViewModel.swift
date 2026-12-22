@@ -19,6 +19,8 @@ public final class LoginViewModel {
     var errorMessage: String?
     var infoMessage: String?
 
+    /// Set by the app shell; silent until then.
+    public var analytics: AnalyticsServicing = NoOpAnalyticsService()
     private let authService: AuthServicing
     private let userService: UserServiceProtocol
 
@@ -47,9 +49,22 @@ public final class LoginViewModel {
                 let trimmedName = self.name.trimmingCharacters(in: .whitespaces)
                 try await self.authService.register(name: trimmedName, email: trimmedEmail, password: self.password)
                 await self.createProfile(name: trimmedName)
+                self.analytics.log(.signIn(method: "password", isNewAccount: true))
             } else {
                 try await self.authService.login(email: trimmedEmail, password: self.password)
+                self.analytics.log(.signIn(method: "password", isNewAccount: false))
             }
+        }
+    }
+
+    func signInWithGoogle() {
+        run {
+            let isNew = try await self.authService.signInWithGoogle()
+            if isNew {
+                let name = self.authService.currentAccount?.email?.components(separatedBy: "@").first ?? "Owner"
+                await self.createProfile(name: name)
+            }
+            self.analytics.log(.signIn(method: "google", isNewAccount: isNew))
         }
     }
 

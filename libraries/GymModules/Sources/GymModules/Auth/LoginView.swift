@@ -38,6 +38,9 @@ public struct LoginView: View {
                            isLoading: viewModel.isWorking, isEnabled: viewModel.canSubmit) {
                     viewModel.submit()
                 }
+                ManiButton("Continue with Google", isLoading: viewModel.isWorking) {
+                    viewModel.signInWithGoogle()
+                }
                 Button(viewModel.isRegistering ? "Have an account? Sign in" : "No account? Create one") {
                     viewModel.toggleMode()
                 }

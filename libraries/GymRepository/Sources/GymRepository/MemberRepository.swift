@@ -11,6 +11,31 @@ public enum MemberError: Error, Equatable, Sendable {
     case invalidEffectiveMonth
     /// The change would re-bill a cycle that already has payments. Start it from a later cycle.
     case billPaid
+    /// The chosen plan doesn't exist or was deleted.
+    case planNotFound
+}
+
+/// How far a plan pick reaches.
+public enum PlanScope: Equatable, Sendable {
+    /// Just the cycle it starts on; the plan in force before comes back after it.
+    case thisCycle
+    /// Until the member's next plan entry.
+    case untilNextChange
+    /// Also replaces the plan on every later unpaid cycle.
+    case allUnpaid
+}
+
+/// A plan (nil pauses) chosen for the billing cycle starting in `month` ("yyyy-MM").
+public struct PlanPick: Equatable, Sendable {
+    public var month: String
+    public var planId: String?
+    public var scope: PlanScope
+
+    public init(month: String, planId: String?, scope: PlanScope) {
+        self.month = month
+        self.planId = planId
+        self.scope = scope
+    }
 }
 
 /// What the Add member form collects. Fees are per billing cycle, in whole rupees.
@@ -66,6 +91,19 @@ public protocol MemberRepositoryProtocol: Sendable {
     func planHistory(memberId: String) async throws -> [MemberPlanHistory]
     /// Soft delete: the member is marked deleted, not removed.
     func deleteMember(id: String) async throws
+    /// Puts the member on `planId` from the billing cycle starting in `fromMonth`, until their next plan entry. Offers are
+    /// kept. Refused when the plan's months would run over a cycle that already has a payment.
+    func setPlan(memberId: String, planId: String, fromMonth: String, reason: String?, changedBy: String?) async throws
+    /// Pauses the member from the billing cycle starting in `fromMonth`: nothing is billed until their next plan entry.
+    /// Refused on a paid cycle.
+    func pause(memberId: String, fromMonth: String, reason: String?, changedBy: String?) async throws
+    /// Puts the member on `planId` (nil pauses them) from `fromMonth`, replacing the plan on every later unpaid cycle too.
+    /// Cycles with a payment are never changed.
+    func setPlanForUnpaid(memberId: String, planId: String?, fromMonth: String, reason: String?, changedBy: String?) async throws
+    /// Applies several picks together, or none if any is refused.
+    func applyPlans(memberId: String, picks: [PlanPick], reason: String?, changedBy: String?) async throws
+    /// The member's timeline as it would look after `picks`, saving nothing. Cycles re-lay out when a plan's length differs.
+    func previewPlans(memberId: String, picks: [PlanPick]) async throws -> [PlanTimelineRow]
 }
 
 public extension MemberRepositoryProtocol {
@@ -75,14 +113,13 @@ public extension MemberRepositoryProtocol {
     }
 }
 
-/// Offline-first: reads and writes go to local SQLite. Firestore sync will be layered on later.
+/// Offline-first: reads and writes go to local SQLite. Firestore sync happens in the storage layer (`SyncEngine`).
 public final class MemberRepository: MemberRepositoryProtocol {
     private let storage: any MemberStorageProtocol
     private let gymId: String
 
     private let planStorage: any MembershipPlanStorageProtocol
     private let historyStorage: any MemberPlanHistoryStorageProtocol
-    private let sync: any MemberSyncing
     /// Used only to refuse a plan change that would re-bill a paid cycle. Without them the check is skipped.
     private let paymentStorage: (any PaymentStorageProtocol)?
     private let discountStorage: (any MemberDiscountStorageProtocol)?
@@ -93,7 +130,6 @@ public final class MemberRepository: MemberRepositoryProtocol {
         planStorage: any MembershipPlanStorageProtocol,
         historyStorage: any MemberPlanHistoryStorageProtocol,
         gymId: String,
-        sync: any MemberSyncing = NoOpMemberSync(),
         paymentStorage: (any PaymentStorageProtocol)? = nil,
         discountStorage: (any MemberDiscountStorageProtocol)? = nil,
         adjustmentStorage: (any MemberBillAdjustmentStorageProtocol)? = nil
@@ -102,7 +138,6 @@ public final class MemberRepository: MemberRepositoryProtocol {
         self.planStorage = planStorage
         self.historyStorage = historyStorage
         self.gymId = gymId
-        self.sync = sync
         self.paymentStorage = paymentStorage
         self.discountStorage = discountStorage
         self.adjustmentStorage = adjustmentStorage
@@ -130,7 +165,6 @@ public final class MemberRepository: MemberRepositoryProtocol {
         )
         try await storage.saveMember(member)
         try await recordPlan(of: member)
-        sync.push(member)
         return member
     }
 
@@ -143,14 +177,15 @@ public final class MemberRepository: MemberRepositoryProtocol {
         member.joinedOn = cleaned.joinedOn
         member.notes = cleaned.notes
         member.billingCycle = cleaned.billingCycle
-        let planChanged = member.planId != cleaned.planId || member.fee != cleaned.fee || member.billingCycle != cleaned.billingCycle
+        // An effective month with nothing else changed restarts the same plan from that cycle.
+        let planChanged = member.planId != cleaned.planId || member.fee != cleaned.fee || member.billingCycle != cleaned.billingCycle || cleaned.effectiveMonth != nil
         member.fee = cleaned.fee
         member.planId = cleaned.planId
         member.updatedAt = Date().timeIntervalSince1970
         var entry: MemberPlanHistory?
         if planChanged {
             let planEntry = try await planChangeEntry(for: member, before: before, details: cleaned)
-            try await ensurePlanChangeAllowed(member: member, adding: planEntry, discounts: try await endedDiscounts(for: member.id, from: planEntry.month))
+            try await ensurePlanChangeAllowed(member: member, adding: [planEntry], discounts: try await endedDiscounts(for: member.id, from: planEntry.month))
             entry = planEntry
         }
         try await storage.saveMember(member)
@@ -166,8 +201,133 @@ public final class MemberRepository: MemberRepositoryProtocol {
                 }
             }
         }
-        sync.push(member)
         return member
+    }
+
+    public func setPlan(memberId: String, planId: String, fromMonth: String, reason: String?, changedBy: String?) async throws {
+        try await applyPlans(memberId: memberId, picks: [PlanPick(month: fromMonth, planId: planId, scope: .untilNextChange)], reason: reason, changedBy: changedBy)
+    }
+
+    public func pause(memberId: String, fromMonth: String, reason: String?, changedBy: String?) async throws {
+        try await applyPlans(memberId: memberId, picks: [PlanPick(month: fromMonth, planId: nil, scope: .untilNextChange)], reason: reason, changedBy: changedBy)
+    }
+
+    public func setPlanForUnpaid(memberId: String, planId: String?, fromMonth: String, reason: String?, changedBy: String?) async throws {
+        try await applyPlans(memberId: memberId, picks: [PlanPick(month: fromMonth, planId: planId, scope: .allUnpaid)], reason: reason, changedBy: changedBy)
+    }
+
+    public func applyPlans(memberId: String, picks: [PlanPick], reason: String?, changedBy: String?) async throws {
+        guard var member = try await storage.getMember(id: memberId), !member.isDeleted else { throw MemberError.notFound }
+        let history = try await historyStorage.getHistory(memberId: memberId)
+        let built = try await planEntries(member: member, history: history, picks: picks, reason: reason, changedBy: changedBy)
+        guard !built.entries.isEmpty else { return }
+        try await ensurePlanChangeAllowed(member: member, adding: built.entries, discounts: nil)
+        for item in built.entries { try await historyStorage.saveEntry(item) }
+        // Only a plan in force now lives on the member; filling an earlier cycle or pausing leaves it alone.
+        let latest = (history + built.picked).max { ($0.month, $0.createdAt) < ($1.month, $1.createdAt) }
+        if let latest, built.picked.contains(where: { $0.id == latest.id }), let planId = latest.planId,
+           let plan = try await planStorage.getPlan(id: planId) {
+            member.planId = plan.id
+            member.fee = plan.fee
+            member.billingCycle = plan.billingCycle
+            member.updatedAt = Date().timeIntervalSince1970
+            try await storage.saveMember(member)
+        }
+    }
+
+    public func previewPlans(memberId: String, picks: [PlanPick]) async throws -> [PlanTimelineRow] {
+        guard let member = try await storage.getMember(id: memberId), !member.isDeleted else { throw MemberError.notFound }
+        let history = try await historyStorage.getHistory(memberId: memberId)
+        let built = try await planEntries(member: member, history: history, picks: picks, reason: nil, changedBy: nil)
+        return DuesCalculator.timeline(
+            member: member,
+            history: history + built.entries,
+            discounts: try await discountStorage?.getDiscounts(memberId: memberId) ?? [],
+            adjustments: try await adjustmentStorage?.getAdjustments(memberId: memberId) ?? [],
+            payments: try await paymentStorage?.getPayments(memberId: memberId) ?? [],
+            now: Date().timeIntervalSince1970
+        )
+    }
+
+    private static func monthNumber(_ key: String) -> Int {
+        let parts = key.split(separator: "-")
+        guard parts.count == 2, let year = Int(parts[0]), let month = Int(parts[1]) else { return 0 }
+        return year * 12 + month - 1
+    }
+
+    private static func monthKey(_ number: Int) -> String {
+        String(format: "%04d-%02d", number / 12, number % 12 + 1)
+    }
+
+    /// The history entries for `picks`, earliest cycle first. A pick is made on the cycles as the picks before it lay them
+    /// out (a quarterly pick in July moves the next cycle start from August to October), so each is checked against the
+    /// entries so far. A later pick is newer, so it wins over what an earlier "all unpaid" pick wrote for its month. `picked` is the entries that carry a pick; the rest restore the plan that
+    /// was in force after a one-cycle pick. Throws when a pick isn't a cycle start or would run over a paid cycle.
+    private func planEntries(member: Member, history: [MemberPlanHistory], picks: [PlanPick], reason: String?, changedBy: String?) async throws -> (entries: [MemberPlanHistory], picked: [MemberPlanHistory]) {
+        let trimmedReason = reason?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let note = (trimmedReason?.isEmpty ?? true) ? nil : trimmedReason
+        let now = Date().timeIntervalSince1970
+        let adjustments = try await adjustmentStorage?.getAdjustments(memberId: member.id) ?? []
+        let discounts = try await discountStorage?.getDiscounts(memberId: member.id) ?? []
+        let payments = try await paymentStorage?.getPayments(memberId: member.id) ?? []
+        var working = history
+        var entries: [MemberPlanHistory] = []
+        var picked: [MemberPlanHistory] = []
+        var tick = 0.0
+        for pick in picks.sorted(by: { $0.month < $1.month }) {
+            var plan: MembershipPlan?
+            if let planId = pick.planId {
+                guard let found = try await planStorage.getPlan(id: planId), !found.isDeleted else { throw MemberError.planNotFound }
+                plan = found
+            }
+            let choices = DuesCalculator.cycleChoices(member: member, history: working, adjustments: adjustments, now: now)
+            guard let choice = choices.first(where: { $0.startMonth == pick.month }) else { throw MemberError.invalidEffectiveMonth }
+            if paymentStorage != nil, discountStorage != nil {
+                // The plan's whole length must clear every paid cycle, not only the first one. A pause is one month at a time.
+                let open = DuesCalculator.startChoices(
+                    member: member, history: working, discounts: discounts, adjustments: adjustments, payments: payments,
+                    cycleMonths: plan?.billingCycle.months ?? 1, now: now
+                ).map { $0.startMonth }
+                guard open.contains(pick.month) else { throw MemberError.billPaid }
+            }
+            func entry(at month: String, copying old: MemberPlanHistory? = nil) -> MemberPlanHistory {
+                tick += 0.001
+                if let old {
+                    return MemberPlanHistory(
+                        id: UUID().uuidString, gymId: gymId, memberId: member.id, month: month, planId: old.planId, planName: old.planName,
+                        billingCycle: old.billingCycle, fee: old.fee, createdAt: now + tick, changedBy: changedBy, isPaused: old.isPaused
+                    )
+                }
+                return MemberPlanHistory(
+                    id: UUID().uuidString, gymId: gymId, memberId: member.id, month: month,
+                    planId: plan?.id, planName: plan?.name, billingCycle: plan?.billingCycle ?? .monthly, fee: plan?.fee ?? MemberFee(),
+                    createdAt: now + tick, reason: note, changedBy: changedBy, isPaused: plan == nil
+                )
+            }
+            var added = [entry(at: pick.month)]
+            switch pick.scope {
+            case .untilNextChange:
+                break
+            case .allUnpaid:
+                let firstPaid = DuesCalculator.cycleChoices(member: member, history: working, adjustments: adjustments, discounts: discounts, payments: payments, now: now)
+                    .first { $0.isPaid && $0.startMonth > pick.month }?.startMonth
+                // A newer entry in the same month wins, so these replace the old ones without deleting anything.
+                let later = Set(working.map { $0.month }).filter { $0 > pick.month && (firstPaid == nil || $0 < (firstPaid ?? "")) }
+                added += later.sorted().map { entry(at: $0) }
+            case .thisCycle:
+                // The cycle runs for the plan's length (a pause keeps the length of the cycle it replaces), then the plan
+                // that was in force comes back, unless the member already has an entry that month.
+                let restoreMonth = Self.monthKey(Self.monthNumber(pick.month) + (plan?.billingCycle.months ?? choice.months))
+                if let before = MemberPlanHistory.entry(for: pick.month, in: working), !working.contains(where: { $0.month == restoreMonth }) {
+                    added.append(entry(at: restoreMonth, copying: before))
+                }
+            }
+            picked.append(added[0])
+            if pick.scope == .allUnpaid { picked += added.dropFirst() }
+            entries += added
+            working += added
+        }
+        return (entries, picked)
     }
 
     public func setStatus(id: String, _ status: MemberStatus) async throws {
@@ -175,7 +335,6 @@ public final class MemberRepository: MemberRepositoryProtocol {
         member.status = status
         member.updatedAt = Date().timeIntervalSince1970
         try await storage.saveMember(member)
-        sync.push(member)
     }
 
     /// A new history entry for a plan change. Each change is its own entry, so earlier ones stay as the audit trail.
@@ -233,13 +392,13 @@ public final class MemberRepository: MemberRepositoryProtocol {
     }
 
     /// A bill with payments keeps the plan it was paid on.
-    private func ensurePlanChangeAllowed(member: Member, adding entry: MemberPlanHistory, discounts newDiscounts: [MemberDiscount]?) async throws {
+    private func ensurePlanChangeAllowed(member: Member, adding entries: [MemberPlanHistory], discounts newDiscounts: [MemberDiscount]?) async throws {
         guard let paymentStorage, let discountStorage, let adjustmentStorage else { return }
         let history = try await historyStorage.getHistory(memberId: member.id)
         let touches = DuesCalculator.planChangeTouchesPaidCycle(
             member: member,
             oldHistory: history,
-            newHistory: history + [entry],
+            newHistory: history + entries,
             discounts: try await discountStorage.getDiscounts(memberId: member.id),
             newDiscounts: newDiscounts,
             adjustments: try await adjustmentStorage.getAdjustments(memberId: member.id),
@@ -249,7 +408,7 @@ public final class MemberRepository: MemberRepositoryProtocol {
         if touches { throw MemberError.billPaid }
     }
 
-    /// Writes this month's history entry with the plan name and fees as they are now.
+    /// Writes the joining month's history entry with the plan name and fees as they are now.
     /// Later plan edits don't touch it, so past months keep what the member was really charged.
     private func recordPlan(of member: Member) async throws {
         var planName: String?
@@ -257,7 +416,8 @@ public final class MemberRepository: MemberRepositoryProtocol {
         let entry = MemberPlanHistory(
             gymId: gymId,
             memberId: member.id,
-            month: MemberPlanHistory.monthKey(for: Date().timeIntervalSince1970),
+            // From the joining month, so every cycle since the member joined has a plan of its own.
+            month: MemberPlanHistory.monthKey(for: member.joinedOn),
             planId: member.planId,
             planName: planName,
             billingCycle: member.billingCycle,
@@ -282,6 +442,5 @@ public final class MemberRepository: MemberRepositoryProtocol {
 
     public func deleteMember(id: String) async throws {
         try await storage.markAsDeleted(id: id)
-        if let deleted = try await storage.getMember(id: id) { sync.push(deleted) }
     }
 }

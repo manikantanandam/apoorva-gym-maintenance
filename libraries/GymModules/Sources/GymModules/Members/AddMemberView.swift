@@ -22,9 +22,6 @@ struct AddMemberView: View {
     @State var showingAddPlan = false
     @State var planIdsBeforeAdd: Set<String> = []
     @State var isSaving = false
-    @State var cycleChoices: [CycleChoice] = []
-    @State var effectiveId: String?
-    @State var changeReason = ""
 
     init(viewModel: MembersViewModel, isPresented: Binding<Bool>, editing: Member? = nil) {
         self.viewModel = viewModel
@@ -60,12 +57,12 @@ struct AddMemberView: View {
                             .foregroundStyle(theme.base.text)
                         ManiInputField(label: "Notes", text: $notes, placeholder: "Optional")
                     }
-                    GymSection("Plan and fees") {
-                        planPicker
-                        feeFields
-                    }
-                    if planChanged && !cycleChoices.isEmpty {
-                        planChangeSection
+                    // Editing never changes the plan: that is done per cycle on the member's plan timeline.
+                    if editing == nil {
+                        GymSection("Plan and fees") {
+                            planPicker
+                            feeFields
+                        }
                     }
                     if let message = viewModel.errorMessage {
                         Text(message).foregroundStyle(theme.base.error)
@@ -78,12 +75,6 @@ struct AddMemberView: View {
             }
         }
         .background(theme.base.background.ignoresSafeArea())
-        .task {
-            guard let editing else { return }
-            cycleChoices = await viewModel.payments.cycleChoices(memberId: editing.id)
-            // Default to the next cycle, so a bill already running isn't re-billed.
-            effectiveId = cycleChoices.last?.id
-        }
         .sheet(isPresented: $showingAddPlan, onDismiss: selectNewPlan) {
             AddPlanView(viewModel: viewModel.plans, isPresented: $showingAddPlan)
         }
@@ -94,7 +85,10 @@ struct AddMemberView: View {
         if !viewModel.plans.activePlans.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: ManiSpacing.sm) {
-                    ManiChip("Custom", isSelected: planId.isEmpty) { select("") }
+                    // Fees are fixed when editing: pick one of the gym's plans, or give a discount from the member's page.
+                    if editing == nil {
+                        ManiChip("Custom", isSelected: planId.isEmpty) { select("") }
+                    }
                     ForEach(viewModel.plans.activePlans) { plan in
                         ManiChip(plan.name, isSelected: planId == plan.id) { select(plan.id) }
                     }
@@ -112,7 +106,7 @@ struct AddMemberView: View {
 
     @ViewBuilder
     private var feeFields: some View {
-        if isPlanLocked {
+        if isFeeLocked {
             lockedRow("Billing cycle", billingCycle.title)
         } else {
             Picker("Billing cycle", selection: $billingCycle) {
@@ -125,7 +119,7 @@ struct AddMemberView: View {
         Text("Amount per \(billingCycle.title.lowercased()) cycle (\(viewModel.currency))")
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(theme.base.text)
-        if isPlanLocked {
+        if isFeeLocked {
             lockedRow("Cardio", viewModel.formatted(amount(cardio) ?? 0))
             lockedRow("Strength", viewModel.formatted(amount(strength) ?? 0))
             lockedRow("Personal training", viewModel.formatted(amount(personal) ?? 0))
@@ -152,6 +146,11 @@ struct AddMemberView: View {
     /// Choose "Custom" to type them by hand.
     private var isPlanLocked: Bool {
         !planId.isEmpty && viewModel.plans.plans.contains { $0.id == planId }
+    }
+
+    /// Billing cycle and fees are typed by hand only when adding a member with custom fees. Editing never changes prices.
+    private var isFeeLocked: Bool {
+        editing != nil || isPlanLocked
     }
 
     private func lockedRow(_ title: String, _ value: String) -> some View {
@@ -186,36 +185,6 @@ struct AddMemberView: View {
         return value
     }
 
-    /// True when editing and the plan, cycle or fees now differ from what the member is on.
-    private var planChanged: Bool {
-        guard let editing else { return false }
-        let fee = MemberFee(cardio: amount(cardio) ?? 0, strength: amount(strength) ?? 0, personal: amount(personal) ?? 0)
-        return (editing.planId ?? "") != (isPlanLocked ? planId : "") || editing.fee != fee || editing.billingCycle != billingCycle
-    }
-
-    /// When the new plan starts and why, kept in the member's plan history.
-    private var planChangeSection: some View {
-        GymSection("Plan change") {
-            Picker("Starts from", selection: $effectiveId) {
-                ForEach(cycleChoices) { choice in
-                    Text(choiceTitle(choice) + (choice.id == cycleChoices.last?.id ? " (next cycle)" : "")).tag(Optional(choice.id))
-                }
-            }
-            .foregroundStyle(theme.base.text)
-            Text("Bills before this cycle stay as they were, and so do their discounts. Discounts end here, so add them again if they still apply. A bill that already has payments can't be changed.")
-                .font(.footnote)
-                .foregroundStyle(theme.base.textSecondary)
-            ManiInputField(label: "Reason", text: $changeReason, placeholder: "Optional")
-        }
-    }
-
-    private func choiceTitle(_ choice: CycleChoice) -> String {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .none
-        return formatter.string(from: Date(timeIntervalSince1970: choice.startDate)) + " · " + choice.months.description + (choice.months == 1 ? " month" : " months")
-    }
-
     private var total: Int {
         (amount(cardio) ?? 0) + (amount(strength) ?? 0) + (amount(personal) ?? 0)
     }
@@ -235,9 +204,7 @@ struct AddMemberView: View {
             joinedOn: joinedOn.timeIntervalSince1970,
             billingCycle: billingCycle,
             fee: fee,
-            planId: isPlanLocked ? planId : nil,
-            effectiveMonth: planChanged ? cycleChoices.first { $0.id == effectiveId }?.startMonth : nil,
-            changeReason: planChanged ? changeReason : nil
+            planId: editing?.planId ?? (isPlanLocked ? planId : nil)
         )
         let saved: Bool
         if let editing {

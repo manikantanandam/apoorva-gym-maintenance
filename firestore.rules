@@ -20,8 +20,11 @@ service cloud.firestore {
         && request.resource.data.ownerUid == resource.data.ownerUid;
       allow delete: if false;
 
-      match /members/{memberId} {
+      // Everything the app syncs: members, plans, plan history, payments, discounts and bill adjustments.
+      // Records are soft-deleted (`deletedAt`), never removed. Per-role limits come with the staff roles.
+      match /{collection}/{recordId} {
         allow read, create, update: if request.auth != null
+          && collection in ['members', 'plans', 'planHistory', 'payments', 'discounts', 'adjustments']
           && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.assignedGymIds.hasAny([gymId]);
         allow delete: if false;
       }

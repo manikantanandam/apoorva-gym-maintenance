@@ -1,5 +1,6 @@
 import SwiftUI
 import GymModels
+import GymServices
 import ManiSwiftUIComponents
 
 /// One member: who they are, what they owe, their plan, and the actions that go with it.
@@ -12,12 +13,12 @@ struct MemberDetailView: View {
 
     @State var showingEdit = false
     @State var showDeleteConfirm = false
-    @State var history: [MemberPlanHistory] = []
+    @State var timeline: [PlanTimelineRow] = []
+    @State var setPlanRequest: SetPlanRequest?
     @State var dues: MemberDues?
     @State var pending: [PendingCycle] = []
     @State var showingPayment = false
     @State var showingPaymentHistory = false
-    @State var discounts: [MemberDiscount] = []
     @State var discountSheet: DiscountSheet?
 
     var body: some View {
@@ -33,10 +34,24 @@ struct MemberDetailView: View {
                         header(member)
                         duesTiles
                         actions(member)
-                        pendingSection
-                        discountsSection
-                        planSection(member)
-                        historySection(member)
+                        PlanTimelineSection(
+                            rows: timeline, currency: viewModel.currency, formatted: viewModel.formatted,
+                            errorMessage: viewModel.payments.errorMessage,
+                            onSetPlan: { setPlanRequest = SetPlanRequest(row: $0, allUnpaid: false) },
+                            onAddOffer: { discountSheet = DiscountSheet(discount: nil, card: PlanDiscountCard(group: $0, isCurrent: $1)) },
+                            onEditOffer: { offer in
+                                let groups = PlanTimelineGroup.displayed(timeline)
+                                if let group = groups.first(where: { $0.offers.contains { $0.id == offer.id } }) {
+                                    discountSheet = DiscountSheet(discount: offer, card: PlanDiscountCard(group: group, isCurrent: group.id == groups.last?.id))
+                                }
+                            },
+                            onRemoveOffer: { offer in
+                                Task {
+                                    viewModel.payments.errorMessage = nil
+                                    if await viewModel.payments.removeDiscount(id: offer.id) { await reloadDues() }
+                                }
+                            }
+                        )
                         if let notes = member.notes {
                             GymSection("Notes") { Text(notes).foregroundStyle(theme.base.text) }
                         }
@@ -48,7 +63,6 @@ struct MemberDetailView: View {
                     .padding(ManiSpacing.lg)
                 }
                 .task(id: member.updatedAt) {
-                    history = await viewModel.planHistory(memberId: member.id)
                     await reloadDues()
                 }
                 .sheet(isPresented: $showingPayment, onDismiss: { Task { await reloadDues() } }) {
@@ -58,8 +72,11 @@ struct MemberDetailView: View {
                     PaymentHistoryView(viewModel: viewModel.payments, member: member, onClose: { showingPaymentHistory = false })
                 }
                 .sheet(item: $discountSheet, onDismiss: { Task { await reloadDues() } }) { sheet in
-                    DiscountFormView(viewModel: viewModel.payments, member: member, planTitle: planTitle(member), editing: sheet.discount,
+                    DiscountFormView(viewModel: viewModel.payments, member: member, card: sheet.card, editing: sheet.discount,
                                      onClose: { discountSheet = nil })
+                }
+                .sheet(item: $setPlanRequest, onDismiss: { Task { await reloadDues() } }) { request in
+                    SetPlanSheet(viewModel: viewModel, memberId: member.id, rows: timeline, request: request, onClose: { setPlanRequest = nil })
                 }
                 .sheet(isPresented: $showingEdit) {
                     AddMemberView(viewModel: viewModel, isPresented: $showingEdit, editing: member)
@@ -83,20 +100,47 @@ struct MemberDetailView: View {
 
     private func header(_ member: Member) -> some View {
         ManiCard {
-            VStack(spacing: ManiSpacing.sm) {
-                ManiAvatar(initials: member.initials, size: 72)
-                Text(member.name).font(.title2.weight(.semibold)).foregroundStyle(theme.base.text)
-                if !member.phone.isEmpty {
-                    Text(member.phone).font(.subheadline).foregroundStyle(theme.base.textSecondary)
+            VStack(alignment: .leading, spacing: ManiSpacing.md) {
+                HStack(spacing: ManiSpacing.md) {
+                    ManiAvatar(initials: member.initials, size: 56)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(member.name).font(.title3.weight(.semibold)).foregroundStyle(theme.base.text)
+                        if !member.phone.isEmpty {
+                            Text(member.phone).font(.subheadline).foregroundStyle(theme.base.textSecondary)
+                        }
+                        HStack(spacing: ManiSpacing.sm) {
+                            ManiStatusBadge(member.status == .active ? "Active" : "Inactive", kind: member.status == .active ? .success : .neutral)
+                            ManiStatusBadge(currentPlanTitle(member), kind: currentRow.map { $0.isPaused || !$0.hasPlan } ?? false ? .warning : .neutral)
+                        }
+                    }
+                    Spacer()
                 }
-                HStack(spacing: ManiSpacing.sm) {
-                    ManiStatusBadge(member.status == .active ? "Active" : "Inactive", kind: member.status == .active ? .success : .neutral)
-                    ManiStatusBadge(planTitle(member), kind: .neutral)
+                Divider()
+                HStack(alignment: .top) {
+                    feeCell("Cardio", billedFee(member).cardio)
+                    feeCell("Strength", billedFee(member).strength)
+                    feeCell("Personal", billedFee(member).personal)
                 }
-                Text("Joined \(Self.dateText(member.joinedOn))").font(.footnote).foregroundStyle(theme.base.textSecondary)
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Total per cycle").font(.footnote).foregroundStyle(theme.base.textSecondary)
+                        Text("\(currentPlanLine(member)) · joined \(Self.dateText(member.joinedOn))")
+                            .font(.caption).foregroundStyle(theme.base.textSecondary)
+                    }
+                    Spacer()
+                    Text(viewModel.formatted(billedFee(member).total)).font(.title3.weight(.bold)).foregroundStyle(theme.base.text)
+                }
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private func feeCell(_ title: String, _ amount: Int) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption).foregroundStyle(theme.base.textSecondary)
+            Text(viewModel.formatted(amount)).font(.subheadline.weight(.semibold)).foregroundStyle(theme.base.text)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -116,10 +160,10 @@ struct MemberDetailView: View {
             HStack(spacing: ManiSpacing.sm) {
                 actionChip("Payment history") { showingPaymentHistory = true }
                 if !pending.isEmpty, let link = reminderLink(member, sms: false) {
-                    actionChip("WhatsApp reminder") { openURL(link) }
+                    actionChip("WhatsApp reminder") { viewModel.analytics.log(.reminderSent(channel: "whatsapp")); openURL(link) }
                 }
                 if !pending.isEmpty, let link = reminderLink(member, sms: true) {
-                    actionChip("SMS") { openURL(link) }
+                    actionChip("SMS") { viewModel.analytics.log(.reminderSent(channel: "sms")); openURL(link) }
                 }
             }
         }
@@ -127,114 +171,6 @@ struct MemberDetailView: View {
 
     private func actionChip(_ title: String, action: @escaping () -> Void) -> some View {
         ManiChip(title, action: action)
-    }
-
-    @ViewBuilder
-    private var pendingSection: some View {
-        if !pending.isEmpty {
-            GymSection("Pending months") {
-                ForEach(pending) { cycle in
-                    ManiBreakdownRow(label: DueReminder.label(cycle), value: viewModel.formatted(cycle.balance))
-                }
-            }
-        }
-    }
-
-    /// Discount runs, newest first. A running one can be ended; an ended one can be resumed as a new run.
-    private var discountsSection: some View {
-        VStack(alignment: .leading, spacing: ManiSpacing.sm) {
-            GymHeading("Discounts")
-            ManiCard {
-                VStack(alignment: .leading, spacing: ManiSpacing.md) {
-                    if discounts.isEmpty {
-                        Text("No discounts. Add one for a run of months.").foregroundStyle(theme.base.textSecondary)
-                    }
-                    ForEach(discounts.reversed()) { discount in
-                        HStack(alignment: .top) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(discount.label(currency: viewModel.currency)).foregroundStyle(theme.base.text)
-                                Text(range(discount)).font(.footnote).foregroundStyle(theme.base.textSecondary)
-                                if let split = discount.split {
-                                    Text("Cardio \(viewModel.formatted(split.cardio)) · Strength \(viewModel.formatted(split.strength)) · PT \(viewModel.formatted(split.personal))")
-                                        .font(.footnote).foregroundStyle(theme.base.textSecondary)
-                                }
-                                if let note = discount.note {
-                                    Text(note).font(.footnote).foregroundStyle(theme.base.textSecondary)
-                                }
-                            }
-                            Spacer()
-                            HStack(spacing: ManiSpacing.sm) {
-                                ManiChip("Edit") {
-                                    discountSheet = DiscountSheet(discount: discount)
-                                }
-                                ManiChip("Remove") {
-                                    Task {
-                                        viewModel.payments.errorMessage = nil
-                                        if await viewModel.payments.removeDiscount(id: discount.id) { await reloadDues() }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if let message = viewModel.payments.errorMessage {
-                        Text(message).font(.footnote).foregroundStyle(theme.base.error)
-                    }
-                    ManiChip("Add discount") {
-                        discountSheet = DiscountSheet(discount: nil)
-                    }
-                }
-            }
-        }
-    }
-
-    /// "Jan 2026 - Mar 2026", or "Jan 2026 onwards" while it is still running.
-    private func range(_ discount: MemberDiscount) -> String {
-        guard let to = discount.toMonth else { return "\(Self.monthText(discount.fromMonth)) onwards" }
-        return "\(Self.monthText(discount.fromMonth)) - \(Self.monthText(to))"
-    }
-
-    private func planSection(_ member: Member) -> some View {
-        VStack(alignment: .leading, spacing: ManiSpacing.sm) {
-            GymHeading("Plan")
-            ManiKeyValueSummary(rows: [
-                ManiKeyValue("Plan", planTitle(member)),
-                ManiKeyValue("Billing cycle", member.billingCycle.title),
-                ManiKeyValue("Cardio", viewModel.formatted(member.fee.cardio)),
-                ManiKeyValue("Strength", viewModel.formatted(member.fee.strength)),
-                ManiKeyValue("Personal training", viewModel.formatted(member.fee.personal)),
-                ManiKeyValue("Total per cycle", viewModel.formatted(member.fee.total))
-            ])
-        }
-    }
-
-    @ViewBuilder
-    private func historySection(_ member: Member) -> some View {
-        if history.count > 1 {
-            GymSection("Plan history") {
-                ForEach(history.sorted { $0.createdAt > $1.createdAt }) { entry in
-                    VStack(alignment: .leading, spacing: 2) {
-                        ManiBreakdownRow(
-                            label: Self.dateText(Self.effectiveDate(entry, member: member)),
-                            value: "\(entry.title) · \(entry.billingCycle.title) · \(viewModel.formatted(entry.fee.total))"
-                        )
-                        if let detail = Self.changeDetail(entry) {
-                            Text(detail).font(.footnote).foregroundStyle(theme.base.textSecondary)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /// The day the entry's plan took effect: the member's billing day in its month.
-    private static func effectiveDate(_ entry: MemberPlanHistory, member: Member) -> Double {
-        DuesCalculator.cycleStartDate(month: entry.month, joinedOn: member.joinedOn)
-    }
-
-    /// "Moved to yearly · by owner@gym.com", or nil for the joining entry.
-    private static func changeDetail(_ entry: MemberPlanHistory) -> String? {
-        let parts = [entry.reason, entry.changedBy.map { "by \($0)" }, "recorded \(dateText(entry.createdAt))"].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private func footer(_ member: Member) -> some View {
@@ -263,25 +199,34 @@ struct MemberDetailView: View {
     private func reloadDues() async {
         dues = await viewModel.payments.dues(memberId: memberId)
         pending = await viewModel.payments.pendingMonths(memberId: memberId)
-        discounts = await viewModel.payments.discounts(memberId: memberId)
+        timeline = await viewModel.payments.planTimeline(memberId: memberId)
+    }
+
+    /// The latest cycle that has begun. The member's own plan fields keep the last plan after a pause, so the header
+    /// reads the timeline instead.
+    private var currentRow: PlanTimelineRow? { timeline.last { !$0.isUpcoming } }
+
+    private func currentPlanTitle(_ member: Member) -> String {
+        guard let row = currentRow else { return planTitle(member) }
+        if row.isPaused { return "No plan" }
+        return row.hasPlan ? planTitle(member) : "No plan"
+    }
+
+    private func currentPlanLine(_ member: Member) -> String {
+        guard let row = currentRow, row.isPaused || !row.hasPlan else { return member.billingCycle.title }
+        return row.isPaused ? "No plan" : "No plan set"
+    }
+
+    /// What the member is billed per cycle now: nothing while paused or without a plan.
+    private func billedFee(_ member: Member) -> MemberFee {
+        guard let row = currentRow, row.isPaused || !row.hasPlan else { return member.fee }
+        return MemberFee()
     }
 
     /// The current plan's name; "Custom" when the fees were typed by hand.
     private func planTitle(_ member: Member) -> String {
         guard let planId = member.planId else { return "Custom" }
         return viewModel.plans.plans.first { $0.id == planId }?.name ?? "Custom"
-    }
-
-    /// "2026-12" -> "Dec 2026".
-    private static func monthText(_ key: String) -> String {
-        let parser = DateFormatter()
-        parser.dateFormat = "yyyy-MM"
-        parser.timeZone = TimeZone(identifier: "UTC")
-        guard let date = parser.date(from: key) else { return key }
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MMM yyyy"
-        formatter.timeZone = TimeZone(identifier: "UTC")
-        return formatter.string(from: date)
     }
 
     /// Stored in UTC; shown in the device's time zone.
@@ -296,5 +241,7 @@ struct MemberDetailView: View {
 /// What the discount form is opened for. Carrying the discount in the item means the form is built with it, never with a stale value.
 struct DiscountSheet: Identifiable {
     let discount: MemberDiscount?
-    var id: String { discount?.id ?? "new" }
+    /// The plan card the discount is for.
+    let card: PlanDiscountCard
+    var id: String { discount?.id ?? "new \(card.rows.first?.startMonth ?? "")" }
 }

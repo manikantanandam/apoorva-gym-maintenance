@@ -9,14 +9,21 @@ public protocol MemberBillAdjustmentStorageProtocol: Sendable {
     func getAdjustments(gymId: String) async throws -> [MemberBillAdjustment]
     func getAdjustment(id: String) async throws -> MemberBillAdjustment?
     /// Inserts the adjustment, or replaces the member's adjustment for the same cycle.
-    func saveAdjustment(_ adjustment: MemberBillAdjustment) async throws
+    func saveAdjustment(_ adjustment: MemberBillAdjustment) async throws    /// Soft delete: sets `deletedAt`, with Firestore first when a remote is attached.
+    func markAsDeleted(id: String) async throws
 }
 
 public final actor MemberBillAdjustmentLocalStorage: MemberBillAdjustmentStorageProtocol {
     private let database: GymDatabase
+    /// Called after every local write, so the change can be mirrored to Firestore. Not called for remote changes.
+    private let onSave: (@Sendable (MemberBillAdjustment) -> Void)?
+    /// Deletes wait for Firestore first (see `saveDeletion`). Nil keeps them local.
+    private let remoteWrite: (@Sendable (MemberBillAdjustment) async -> RemoteWriteResult)?
 
-    public init(database: GymDatabase) {
+    public init(database: GymDatabase, onSave: (@Sendable (MemberBillAdjustment) -> Void)? = nil, remoteWrite: (@Sendable (MemberBillAdjustment) async -> RemoteWriteResult)? = nil) {
         self.database = database
+        self.onSave = onSave
+        self.remoteWrite = remoteWrite
     }
 
     public func getAdjustments(memberId: String) async throws -> [MemberBillAdjustment] {
@@ -40,6 +47,20 @@ public final actor MemberBillAdjustmentLocalStorage: MemberBillAdjustmentStorage
     }
 
     public func saveAdjustment(_ adjustment: MemberBillAdjustment) async throws {
+        _ = try await database.withContext { context in
+            try context.save(adjustment)
+        }
+        onSave?(adjustment)
+    }
+
+    public func markAsDeleted(id: String) async throws {
+        guard var adjustment = try await getAdjustment(id: id) else { return }
+        let now = Date().timeIntervalSince1970
+        adjustment.deletedAt = now
+        adjustment.updatedAt = now
+        guard let remoteWrite else { return try await saveAdjustment(adjustment) }
+        // Firestore first, then the local copy: a delete the server refuses changes nothing here.
+        if case .rejected(let message) = await remoteWrite(adjustment) { throw RemoteWriteError.rejected(message) }
         _ = try await database.withContext { context in
             try context.save(adjustment)
         }
