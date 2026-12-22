@@ -27,7 +27,7 @@ struct PlanTimelineSection: View {
                 if let first = rows.first(where: { !$0.isLocked }) {
                     ManiChip("Set plan for unpaid months") { onSetUnpaid(first) }
                 }
-                ForEach(PlanTimelineGroup.group(rows)) { group in
+                ForEach(Array(PlanTimelineGroup.displayed(rows).reversed())) { group in
                     ManiCard { card(group) }
                 }
                 if let errorMessage {
@@ -63,7 +63,7 @@ struct PlanTimelineSection: View {
                 }
             }
             VStack(spacing: ManiSpacing.sm) {
-                ForEach(group.rows) { line in
+                ForEach(Array(group.rows.reversed())) { line in
                     cycleLine(line)
                 }
             }
@@ -72,7 +72,7 @@ struct PlanTimelineSection: View {
             }
             if let open = group.firstOpen {
                 if group.rows.contains(where: { $0.isLocked }) {
-                    Text("Cycles with a payment are locked. Changes start from \(Self.label(open)).")
+                    Text("Cycles with a payment are locked. Changes start from \(Self.dayText(open.startDate)).")
                         .font(.caption).foregroundStyle(theme.base.textSecondary)
                 }
                 HStack(spacing: ManiSpacing.sm) {
@@ -94,7 +94,7 @@ struct PlanTimelineSection: View {
         VStack(alignment: .leading, spacing: ManiSpacing.sm) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(Self.label(line)).font(.subheadline.weight(.semibold)).foregroundStyle(theme.base.text)
+                    Text(Self.dateRange(line)).font(.subheadline.weight(.semibold)).foregroundStyle(theme.base.text)
                     ManiStatusBadge(statusText(line), kind: statusKind(line))
                 }
                 Spacer()
@@ -157,10 +157,16 @@ struct PlanTimelineSection: View {
         return "\(monthText(discount.fromMonth)) - \(monthText(to))"
     }
 
-    /// "Jul 2026" for a one-month cycle, "Aug 2026 to Oct 2026" for a longer one.
-    static func label(_ row: PlanTimelineRow) -> String {
-        guard row.months > 1 else { return monthText(row.startMonth) }
-        return monthText(row.startMonth) + " to " + monthText(row.lastMonth)
+    /// "15 Aug 2026 - 14 Nov 2026": the cycle's real first and last day, which follow the joining day.
+    static func dateRange(_ row: PlanTimelineRow) -> String {
+        dayText(row.startDate) + " - " + dayText(row.endDate)
+    }
+
+    static func dayText(_ epoch: Double) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "d MMM yyyy"
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        return formatter.string(from: Date(timeIntervalSince1970: epoch))
     }
 
     static func monthText(_ key: String) -> String {
@@ -224,7 +230,7 @@ struct SetPlanSheet: View {
                     GymSection("Applies to") {
                         Picker("From", selection: $fromMonth) {
                             ForEach(rows) { row in
-                                Text(PlanTimelineSection.label(row)).tag(row.startMonth)
+                                Text(PlanTimelineSection.dateRange(row)).tag(row.startMonth)
                             }
                         }
                         .foregroundStyle(theme.base.text)

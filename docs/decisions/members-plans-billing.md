@@ -45,7 +45,7 @@ With several months pending, the member page shows one **Plan timeline** instead
 
 ## Timeline cards are plan runs (decided 2026-12-22)
 - One card per run of consecutive cycles on the same plan (or the same pause): Monthly (Jul), Quarterly (Aug to the next cycle), and a later Monthly again if one is added. The card header has the plan and the date range, with no summary total: each cycle line carries its own price.
-- Each cycle is a line inside the card with its dates, price after offers (gross struck through) and paid status. The upcoming cycle is a line too.
+- Each cycle is a line inside the card with its first and last day (not just months, since cycles run from the joining day), price after offers (gross struck through) and paid status. The upcoming cycle is not shown when it just repeats the plan before it; it gets its own card only when its plan changes or a pause starts. It stays available in the plan sheet's From picker and the offer form.
 - Offers and payments do not split a card. Each cycle line shows its offers as tags (tap for Edit/Remove) and a "+ Offer" for unpaid cycles; the line shows the discounted price. A new offer from a line covers just that cycle until extended; a tag shows its range and editing it changes every cycle it covers.
 - Buttons act from the first cycle that has no payment; the plan sheet's "From" picker chooses another. Cycles with a payment stay locked.
 
@@ -56,3 +56,4 @@ Approved by the owner. Change it only when they ask.
 - **Cycle panel** (one per cycle, inside the card): dates and final price in bold (gross struck through below when discounted); status badge (Paid green, Unpaid/Partly paid amber, Next cycle/Paused grey); offer tags and a plain "+ Offer" text button inside the panel.
 - **Card footer:** Change plan and Pause chips on one row. Paid cycles show no "+ Offer".
 - No "changed by" text on cards.
+- **Order:** newest first. The current plan's card is on top and earlier plans follow; inside a card the latest cycle is first. Buttons still act from the earliest unpaid cycle.

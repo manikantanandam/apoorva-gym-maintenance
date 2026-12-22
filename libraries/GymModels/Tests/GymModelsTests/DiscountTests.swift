@@ -459,3 +459,22 @@ private func pausedEntry(_ month: String) -> MemberPlanHistory {
     #expect(groups.map { $0.cycles } == [1, 2, 1])
     #expect(groups[1].first.startMonth == "2026-08" && groups[1].last.lastMonth == "2027-01")
 }
+
+@Test func timelineRowsCarryTheirFirstAndLastDay() {
+    let m = member(joined: utc(2026, 7, 15))
+    let rows = DuesCalculator.timeline(member: m, history: [entry("2026-07", .quarterly, 3000)], discounts: [], adjustments: [], payments: [], now: utc(2026, 8, 20))
+    #expect(rows[0].startDate == utc(2026, 7, 15))
+    #expect(rows[0].endDate == utc(2026, 10, 15) - 86_400)
+    #expect(rows[1].startDate == utc(2026, 10, 15))
+}
+
+@Test func theNextCycleShowsOnlyWhenItsPlanChanges() {
+    let m = member(joined: utc(2026, 7, 1))
+    let same = DuesCalculator.timeline(member: m, history: [entry("2026-07", .monthly, 1000)], discounts: [], adjustments: [], payments: [], now: utc(2026, 9))
+    #expect(PlanTimelineGroup.displayed(same).map { $0.cycles } == [3])
+    #expect(PlanTimelineGroup.displayed(same)[0].last.startMonth == "2026-09")
+
+    let history = [entry("2026-07", .monthly, 1000), entry("2026-10", .quarterly, 3000)]
+    let changing = DuesCalculator.timeline(member: m, history: history, discounts: [], adjustments: [], payments: [], now: utc(2026, 9))
+    #expect(PlanTimelineGroup.displayed(changing).map { $0.cycles } == [3, 1])
+}

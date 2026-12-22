@@ -94,6 +94,9 @@ public struct PlanTimelineRow: Identifiable, Hashable, Sendable {
     public var paid: Int
     /// True for the cycle that has not begun yet.
     public var isUpcoming: Bool
+    /// The cycle's first and last day (UTC epoch). Cycles run from the member's joining day, so these are not month ends.
+    public var startDate: Double = 0
+    public var endDate: Double = 0
 
     public var id: String { startMonth }
     /// Charged after offers.
@@ -138,6 +141,16 @@ public struct PlanTimelineGroup: Identifiable, Hashable, Sendable {
             } else {
                 groups.append(PlanTimelineGroup(rows: [row]))
             }
+        }
+        return groups
+    }
+
+    /// What the timeline shows: the groups, minus an upcoming cycle that only repeats the plan before it. The next cycle
+    /// gets a card of its own only when its plan changes (or a pause starts), so the owner can see what is scheduled.
+    public static func displayed(_ rows: [PlanTimelineRow]) -> [PlanTimelineGroup] {
+        var groups = group(rows)
+        if let last = groups.last, last.cycles > 1, last.last.isUpcoming {
+            groups[groups.count - 1].rows.removeLast()
         }
         return groups
     }
@@ -255,7 +268,9 @@ public enum DuesCalculator {
                 discount: item.cycle.discount,
                 offers: offers(covering: key, lastKey: monthKey(item.cycle.start + item.cycle.months - 1), among: discounts),
                 paid: item.paid,
-                isUpcoming: false
+                isUpcoming: false,
+                startDate: startDate(item.cycle.start, joinedOn: member.joinedOn),
+                endDate: startDate(item.cycle.start + item.cycle.months, joinedOn: member.joinedOn) - 86_400
             )
         }
         let next = (rows.last.map { monthIndex($0.startMonth) + $0.months }) ?? monthIndex(MemberPlanHistory.monthKey(for: member.joinedOn))
@@ -267,7 +282,9 @@ public enum DuesCalculator {
         let entry = MemberPlanHistory.entry(for: key, in: history)
         rows.append(PlanTimelineRow(startMonth: key, lastMonth: lastKey, months: cycle.months, planId: entry?.planId, planName: entry?.title,
                                     hasPlan: entry != nil, isPaused: entry?.isPaused ?? false, note: entry.flatMap(changeNote), billingCycle: cycle, gross: gross.total, discount: gross.total - net.total,
-                                    offers: offers(covering: key, lastKey: lastKey, among: discounts), paid: 0, isUpcoming: true))
+                                    offers: offers(covering: key, lastKey: lastKey, among: discounts), paid: 0, isUpcoming: true,
+                                    startDate: startDate(next, joinedOn: member.joinedOn),
+                                    endDate: startDate(next + cycle.months, joinedOn: member.joinedOn) - 86_400))
         return rows
     }
 
