@@ -94,23 +94,22 @@ struct PlanTimelineSection: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// One cycle inside a card, on its own panel. Top row: dates left, final price right. Bottom row: discounts left,
-    /// status badge right.
+    /// One cycle inside a card, on its own panel. Left: dates over the status badge. Right: final price over the struck
+    /// original when discounted.
     private func cycleLine(_ line: PlanTimelineRow) -> some View {
-        VStack(alignment: .leading, spacing: ManiSpacing.sm) {
-            HStack(alignment: .firstTextBaseline) {
+        HStack(alignment: .top, spacing: ManiSpacing.sm) {
+            VStack(alignment: .leading, spacing: ManiSpacing.sm) {
                 Text(Self.dateRange(line)).font(.subheadline.weight(.semibold)).foregroundStyle(theme.base.text)
-                Spacer()
-                if !line.isPaused {
+                ManiStatusBadge(statusText(line), kind: statusKind(line))
+            }
+            Spacer(minLength: ManiSpacing.sm)
+            if !line.isPaused {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(formatted(line.charged)).font(.title3.weight(.bold)).foregroundStyle(theme.base.text)
                     if line.discount > 0 {
                         Text(formatted(line.gross)).font(.caption).strikethrough(color: theme.base.error).foregroundStyle(theme.base.error)
                     }
-                    Text(formatted(line.charged)).font(.headline).foregroundStyle(theme.base.text)
                 }
-            }
-            HStack(alignment: .center) {
-                Spacer()
-                ManiStatusBadge(statusText(line), kind: statusKind(line))
             }
         }
         .padding(ManiSpacing.md)
@@ -211,7 +210,10 @@ struct SetPlanRequest: Identifiable {
 struct PlanDraft: Equatable {
     var planId: String?
     var scope: PlanScope
-    var key: String { planId ?? "paused" }
+    /// A custom period: its last day and amount. Then `planId` is nil and it isn't a pause.
+    var customEnd: Double?
+    var customAmount: Int?
+    var key: String { customEnd != nil ? "custom" : (planId ?? "paused") }
 }
 
 /// Cycle-first plan editor: one panel per cycle that can still change, oldest first, each with a menu of the gym's
@@ -237,6 +239,8 @@ struct SetPlanSheet: View {
     @State var confirming = false
     /// Paused runs opened up into one card per cycle, by the id of their first cycle.
     @State var expandedRuns: Set<String> = []
+    /// The cycle a custom period is being set for.
+    @State var customRow: PlanTimelineRow?
 
     private var lockedCount: Int { rows.filter { $0.isLocked }.count }
     private var openRows: [PlanTimelineRow] { (shown.isEmpty ? rows : shown).filter { !$0.isLocked } }
@@ -252,7 +256,7 @@ struct SetPlanSheet: View {
     }
 
     private var picks: [PlanPick] {
-        drafts.map { PlanPick(month: $0.key, planId: $0.value.planId, scope: $0.value.scope) }.sorted { $0.month < $1.month }
+        drafts.map { PlanPick(month: $0.key, planId: $0.value.planId, scope: $0.value.scope, customEnd: $0.value.customEnd, customAmount: $0.value.customAmount) }.sorted { $0.month < $1.month }
     }
 
     /// The saved cycle holding `month`, to say what a changed cycle was.
@@ -342,12 +346,19 @@ struct SetPlanSheet: View {
                     if request.pause { drafts[request.row.id] = PlanDraft(planId: nil, scope: .allUnpaid) }
                     proxy.scrollTo(request.row.id, anchor: .top)
                 }
-                .task(id: picks.map { "\($0.month)|\($0.planId ?? "-")|\(String(describing: $0.scope))" }.joined(separator: ",")) {
+                .task(id: picks.map { "\($0.month)|\($0.planId ?? "-")|\(String(describing: $0.scope))|\($0.customEnd ?? 0)|\($0.customAmount ?? 0)" }.joined(separator: ",")) {
                     await refresh()
                 }
             }
         }
         .background(theme.base.background.ignoresSafeArea())
+        .sheet(item: $customRow) { row in
+            CustomPeriodSheet(row: row, viewModel: viewModel) { end, amount in
+                drafts = drafts.filter { $0.key < row.id }
+                drafts[row.id] = PlanDraft(planId: nil, scope: .allUnpaid, customEnd: end, customAmount: amount)
+                customRow = nil
+            } onCancel: { customRow = nil }
+        }
         .confirmationDialog("Save \(changedRows.count) \(changedRows.count == 1 ? "change" : "changes")?", isPresented: $confirming, titleVisibility: .visible) {
             Button("Save") { Task { await save() } }
             Button("Cancel", role: .cancel) {}
@@ -401,6 +412,7 @@ struct SetPlanSheet: View {
                 .disabled(!fits(row, months: option.billingCycle.months))
             }
             Button("No plan") { choose(planId: nil, for: row) }
+            Button("Custom period...") { customRow = row }
             if drafts[row.id] != nil {
                 Button("Undo change") { drafts[row.id] = nil }
             }
@@ -514,5 +526,77 @@ struct SetPlanSheet: View {
         let done = await viewModel.applyPlans(memberId: memberId, picks: picks, reason: reason)
         isSaving = false
         if done { onClose() }
+    }
+}
+
+/// A one-off period for a cycle, ending on a day the owner picks, with an amount (prorated from the cycle's fee by default).
+/// The cycle after it starts the day after, which is how a member's billing day moves (16th to the 1st).
+struct CustomPeriodSheet: View {
+    @Environment(\.maniTheme) var theme
+    let row: PlanTimelineRow
+    let viewModel: MembersViewModel
+    let onDone: (Double, Int) -> Void
+    let onCancel: () -> Void
+
+    @State var end = Date()
+    @State var amount = ""
+    /// The amount last filled in from the proration, so a new end date only replaces an amount the owner hasn't typed over.
+    @State var autoAmount = ""
+
+    private static let day = 86_400.0
+
+    /// The picker works in local days; the repository counts UTC days, so a picked day goes over as UTC noon.
+    private var endEpoch: Double {
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: end)
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC") ?? .current
+        var noon = DateComponents(year: parts.year, month: parts.month, day: parts.day)
+        noon.hour = 12
+        return utc.date(from: noon)?.timeIntervalSince1970 ?? end.timeIntervalSince1970
+    }
+
+    private var days: Int { max(0, Int(((endEpoch - row.startDate) / Self.day).rounded()) + 1) }
+    private var cycleDays: Int { max(1, Int(((row.endDate - row.startDate) / Self.day).rounded()) + 1) }
+    private var prorated: Int { row.isPaused ? 0 : row.gross * days / cycleDays }
+    /// The next cycle starts the day after the end, so the end must be in a later month than the start.
+    private var isValid: Bool {
+        DuesCalculator.customMonths(startMonth: row.startMonth, end: endEpoch) > 0 && Int(amount) != nil
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: ManiSpacing.md) {
+                Text("Custom period").font(.title3.weight(.semibold)).foregroundStyle(theme.base.text)
+                Text("Starts \(PlanTimelineSection.dayText(row.startDate)). The next cycle starts the day after it ends.")
+                    .font(.footnote).foregroundStyle(theme.base.textSecondary)
+                DatePicker("Ends on", selection: $end, displayedComponents: .date).foregroundStyle(theme.base.text)
+                ManiInputField(label: "Amount", text: $amount, placeholder: "Amount")
+                Text("Prorated: \(viewModel.formatted(prorated)) for \(days) of \(cycleDays) days. Change the amount to agree a fixed one, or 0 to waive.")
+                    .font(.footnote).foregroundStyle(theme.base.textSecondary)
+                if !isValid {
+                    Text("It must end after the last day of \(row.startMonth), and needs an amount.")
+                        .font(.footnote).foregroundStyle(theme.base.error)
+                }
+                ManiButton("Use this period", isEnabled: isValid) { onDone(endEpoch, Int(amount) ?? 0) }
+                ManiChip("Cancel") { onCancel() }
+            }   
+            .padding(ManiSpacing.lg)
+        }
+        .background(theme.base.background.ignoresSafeArea())
+        .task {
+            // Start with the last day of the month the period begins in, plus one day: the 1st of the next month.
+            var utc = Calendar(identifier: .gregorian)
+            utc.timeZone = TimeZone(identifier: "UTC") ?? .current
+            let start = Date(timeIntervalSince1970: row.startDate)
+            if let next = utc.date(byAdding: .month, value: 1, to: utc.date(from: utc.dateComponents([.year, .month], from: start)) ?? start) {
+                let parts = utc.dateComponents([.year, .month, .day], from: next.addingTimeInterval(-Self.day))
+                end = Calendar.current.date(from: DateComponents(year: parts.year, month: parts.month, day: parts.day, hour: 12)) ?? end
+            }
+            amount = String(prorated)
+            autoAmount = amount
+        }
+        .onChange(of: end) { _, _ in
+            if amount == autoAmount { amount = String(prorated); autoAmount = amount }
+        }
     }
 }

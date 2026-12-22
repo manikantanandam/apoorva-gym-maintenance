@@ -478,3 +478,21 @@ private func pausedEntry(_ month: String) -> MemberPlanHistory {
     let changing = DuesCalculator.timeline(member: m, history: history, discounts: [], adjustments: [], payments: [], now: utc(2026, 9))
     #expect(PlanTimelineGroup.displayed(changing).map { $0.cycles } == [3, 1])
 }
+
+@Test func customPeriodMovesTheBillingDayToTheFirst() {
+    // Joined on the 16th, July cycle paid; a custom period fills 16 Aug to 31 Aug, then cycles start on the 1st.
+    let m = member(joined: utc(2026, 7, 16))
+    let end = utc(2026, 8, 31)
+    let custom = MemberPlanHistory(gymId: "g", memberId: "m", month: "2026-08", billingCycle: .monthly, fee: MemberFee(cardio: 500), customEnd: end)
+    let resume = MemberPlanHistory(gymId: "g", memberId: "m", month: "2026-09", billingCycle: .monthly, fee: MemberFee(cardio: 1000))
+    let base = MemberPlanHistory(gymId: "g", memberId: "m", month: "2026-07", billingCycle: .monthly, fee: MemberFee(cardio: 1000))
+    let rows = DuesCalculator.timeline(member: m, history: [base, custom, resume], discounts: [], adjustments: [], payments: [], now: utc(2026, 9, 20))
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
+    func day(_ epoch: Double) -> Int { calendar.component(.day, from: Date(timeIntervalSince1970: epoch)) }
+    #expect(rows.map { $0.startMonth } == ["2026-07", "2026-08", "2026-09", "2026-10"])
+    #expect(day(rows[1].startDate) == 16 && day(rows[1].endDate) == 31)
+    #expect(rows[1].gross == 500)
+    #expect(day(rows[2].startDate) == 1)
+    #expect(day(rows[3].startDate) == 1)
+}

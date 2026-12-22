@@ -153,6 +153,8 @@ public final class MembersViewModel {
             errorMessage = "That isn't the start of a billing cycle."
         } catch MemberError.planNotFound {
             errorMessage = "That plan no longer exists."
+        } catch MemberError.invalidCustomPeriod {
+            errorMessage = "A custom period must end after the last day of the month it starts in, and needs an amount."
         } catch {
             logger.error("Setting the plan failed: \(error.localizedDescription)")
             errorMessage = "Could not save the plan."

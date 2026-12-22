@@ -194,7 +194,8 @@ public struct DuesView: View {
     private func cycleFooter(member: Member, start: Date, last: Payment?) -> some View {
         let days = max(Self.calendar.dateComponents([.day], from: start, to: Date()).day ?? 0, 0)
         let late: Color = days > 30 ? theme.base.error : (days > 7 ? theme.base.warning : theme.base.textSecondary)
-        let joinDay = Self.calendar.component(.day, from: Date(timeIntervalSince1970: member.joinedOn))
+        // The billing day is the day the cycles start on, which a custom period can move away from the joining day.
+        let joinDay = Self.calendar.component(.day, from: start)
         let daysText = days == 0 ? "Due today" : (days == 1 ? "1 day" : "\(days) days")
         return VStack(alignment: .leading, spacing: ManiSpacing.md) {
             HStack(spacing: ManiSpacing.sm) {
@@ -271,6 +272,7 @@ public struct DuesView: View {
 
     /// The cycle's first day: its start month with the day-of-month the member joined on, kept inside short months.
     private static func cycleStart(_ cycle: PendingCycle, joinedOn: Double) -> Date? {
+        if let start = cycle.startDate { return Date(timeIntervalSince1970: start) }
         let parts = cycle.startMonth.split(separator: "-")
         guard parts.count == 2, let year = Int(parts[0]), let month = Int(parts[1]),
               let first = calendar.date(from: DateComponents(year: year, month: month, day: 1)),

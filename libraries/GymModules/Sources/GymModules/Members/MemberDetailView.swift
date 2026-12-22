@@ -124,15 +124,31 @@ struct MemberDetailView: View {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Total per cycle").font(.footnote).foregroundStyle(theme.base.textSecondary)
-                        Text("\(currentPlanLine(member)) · joined \(Self.dateText(member.joinedOn))")
-                            .font(.caption).foregroundStyle(theme.base.textSecondary)
+                        Text(currentPlanLine(member)).font(.caption).foregroundStyle(theme.base.textSecondary)
                     }
                     Spacer()
-                    Text(viewModel.formatted(billedFee(member).total)).font(.title3.weight(.bold)).foregroundStyle(theme.base.text)
+                    Text(viewModel.formatted(billedFee(member).total)).font(.title2.weight(.bold)).foregroundStyle(theme.base.text)
+                }
+                Divider()
+                HStack(alignment: .top) {
+                    metaCell("Joined", Self.dateText(member.joinedOn))
+                    if let billing = billingInfo {
+                        metaCell("Billing day", billing.day)
+                        metaCell("Next bill", billing.next)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    /// A small caption over a value, one of three equal columns.
+    private func metaCell(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption).foregroundStyle(theme.base.textSecondary)
+            Text(value).font(.footnote.weight(.semibold)).foregroundStyle(theme.base.text)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func feeCell(_ title: String, _ amount: Int) -> some View {
@@ -210,6 +226,17 @@ struct MemberDetailView: View {
         guard let row = currentRow else { return planTitle(member) }
         if row.isPaused { return "No plan" }
         return row.hasPlan ? planTitle(member) : "No plan"
+    }
+
+    /// The day cycles start on now ("1st"), which a custom period can move away from the joining day, and when the next
+    /// cycle starts.
+    private var billingInfo: (day: String, next: String)? {
+        guard let next = timeline.last(where: { $0.isUpcoming }) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
+        let day = calendar.component(.day, from: Date(timeIntervalSince1970: next.startDate))
+        let suffix = (day % 100 >= 11 && day % 100 <= 13) ? "th" : (day % 10 == 1 ? "st" : (day % 10 == 2 ? "nd" : (day % 10 == 3 ? "rd" : "th")))
+        return ("\(day)\(suffix)", Self.dateText(next.startDate))
     }
 
     private func currentPlanLine(_ member: Member) -> String {

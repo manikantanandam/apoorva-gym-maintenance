@@ -5,7 +5,7 @@ extension MemberPlanHistory: @retroactive SQLCodable {
 
     public static var table: SQLTable {
         SQLTable(name: "MemberPlanHistory", columns: [
-            idCol, gymIdCol, memberIdCol, monthCol, planIdCol, planNameCol, billingCycleCol, cardioFeeCol, strengthFeeCol, personalFeeCol, createdAtCol, reasonCol, changedByCol, isPausedCol
+            idCol, gymIdCol, memberIdCol, monthCol, planIdCol, planNameCol, billingCycleCol, cardioFeeCol, strengthFeeCol, personalFeeCol, createdAtCol, reasonCol, changedByCol, isPausedCol, customEndCol
         ])
     }
 
@@ -26,7 +26,8 @@ extension MemberPlanHistory: @retroactive SQLCodable {
             createdAt: Self.createdAtCol.realValue(in: row) ?? 0,
             reason: Self.reasonCol.textValue(in: row),
             changedBy: Self.changedByCol.textValue(in: row),
-            isPaused: (Self.isPausedCol.longValue(in: row) ?? 0) != 0
+            isPaused: (Self.isPausedCol.longValue(in: row) ?? 0) != 0,
+            customEnd: Self.customEndCol.realValue(in: row)
         )
     }
 
@@ -45,6 +46,7 @@ extension MemberPlanHistory: @retroactive SQLCodable {
         row[Self.reasonCol] = reason.map { SQLValue($0) } ?? .null
         row[Self.changedByCol] = changedBy.map { SQLValue($0) } ?? .null
         row[Self.isPausedCol] = SQLValue(Int64(isPaused ? 1 : 0))
+        row[Self.customEndCol] = customEnd.map { SQLValue($0) } ?? .null
     }
 
     public static let idCol = SQLColumn(name: "id", type: .text, primaryKey: true)
@@ -61,4 +63,5 @@ extension MemberPlanHistory: @retroactive SQLCodable {
     public static let reasonCol = SQLColumn(name: "reason", type: .text)
     public static let changedByCol = SQLColumn(name: "changedBy", type: .text)
     public static let isPausedCol = SQLColumn(name: "isPaused", type: .long)
+    public static let customEndCol = SQLColumn(name: "customEnd", type: .real)
 }

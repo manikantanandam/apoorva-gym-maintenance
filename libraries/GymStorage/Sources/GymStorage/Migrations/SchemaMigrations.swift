@@ -107,6 +107,14 @@ enum SchemaMigrations {
             if existing.isEmpty {
                 try context.exec(sql: "ALTER TABLE \"\(table)\" ADD COLUMN isPaused INTEGER NOT NULL DEFAULT 0")
             }
+        },
+        // v16: a plan entry can be a custom period that moves the billing day. Fresh installs already have the column.
+        { context in
+            let table = MemberPlanHistory.table.name
+            let existing = try context.selectAll(sql: "SELECT name FROM pragma_table_info('\(table)') WHERE name = 'customEnd'")
+            if existing.isEmpty {
+                try context.exec(sql: "ALTER TABLE \"\(table)\" ADD COLUMN customEnd REAL")
+            }
         }
     ] }
 
