@@ -55,12 +55,17 @@ public final class AppContainer {
     private lazy var adjustmentRemote = RecordSync<MemberBillAdjustment>(store: firestoreStore)
 
     // One instance of each storage, so every local write goes through the hook that pushes it to Firestore.
-    private lazy var memberStorage = MemberLocalStorage(database: database, onSave: { [remote = memberRemote] in remote.push($0) })
-    private lazy var planStorage = MembershipPlanLocalStorage(database: database, onSave: { [remote = planRemote] in remote.push($0) })
+    private lazy var memberStorage = MemberLocalStorage(database: database, onSave: { [remote = memberRemote] in remote.push($0) },
+        remoteWrite: { [remote = memberRemote] in await remote.commit($0) })
+    private lazy var planStorage = MembershipPlanLocalStorage(database: database, onSave: { [remote = planRemote] in remote.push($0) },
+        remoteWrite: { [remote = planRemote] in await remote.commit($0) })
     private lazy var historyStorage = MemberPlanHistoryLocalStorage(database: database, onSave: { [remote = historyRemote] in remote.push($0) })
-    private lazy var paymentStorage = PaymentLocalStorage(database: database, onSave: { [remote = paymentRemote] in remote.push($0) })
-    private lazy var discountStorage = MemberDiscountLocalStorage(database: database, onSave: { [remote = discountRemote] in remote.push($0) })
-    private lazy var adjustmentStorage = MemberBillAdjustmentLocalStorage(database: database, onSave: { [remote = adjustmentRemote] in remote.push($0) })
+    private lazy var paymentStorage = PaymentLocalStorage(database: database, onSave: { [remote = paymentRemote] in remote.push($0) },
+        remoteWrite: { [remote = paymentRemote] in await remote.commit($0) })
+    private lazy var discountStorage = MemberDiscountLocalStorage(database: database, onSave: { [remote = discountRemote] in remote.push($0) },
+        remoteWrite: { [remote = discountRemote] in await remote.commit($0) })
+    private lazy var adjustmentStorage = MemberBillAdjustmentLocalStorage(database: database, onSave: { [remote = adjustmentRemote] in remote.push($0) },
+        remoteWrite: { [remote = adjustmentRemote] in await remote.commit($0) })
 
     /// Keeps the local database equal to Firestore for one gym. Members first, since everything else refers to them.
     private func makeSyncEngine(gymId: String) -> SyncEngine {

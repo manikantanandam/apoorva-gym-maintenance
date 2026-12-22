@@ -116,6 +116,26 @@ public final class MembersViewModel {
         await reports.load()
     }
 
+    /// Puts the member on `planId` from the cycle starting in `fromMonth`. Returns true when saved, so the sheet can close.
+    func setPlan(memberId: String, planId: String, fromMonth: String, reason: String) async -> Bool {
+        errorMessage = nil
+        do {
+            try await repository.setPlan(memberId: memberId, planId: planId, fromMonth: fromMonth, reason: reason, changedBy: changedBy)
+            await load()
+            return true
+        } catch MemberError.billPaid {
+            errorMessage = "That plan would run over a bill that already has payments. Pick a later cycle."
+        } catch MemberError.invalidEffectiveMonth {
+            errorMessage = "That isn't the start of a billing cycle."
+        } catch MemberError.planNotFound {
+            errorMessage = "That plan no longer exists."
+        } catch {
+            logger.error("Setting the plan failed: \(error.localizedDescription)")
+            errorMessage = "Could not save the plan."
+        }
+        return false
+    }
+
     /// Returns true when the member was saved, so the caller can dismiss its form.
     func addMember(_ details: NewMember) async -> Bool {
         do {

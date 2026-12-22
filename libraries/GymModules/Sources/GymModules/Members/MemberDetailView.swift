@@ -13,7 +13,9 @@ struct MemberDetailView: View {
 
     @State var showingEdit = false
     @State var showDeleteConfirm = false
-    @State var history: [MemberPlanHistory] = []
+    @State var timeline: [PlanTimelineRow] = []
+    @State var timelineRow: PlanTimelineRow?
+    @State var setPlanRow: PlanTimelineRow?
     @State var dues: MemberDues?
     @State var pending: [PendingCycle] = []
     @State var showingPayment = false
@@ -34,10 +36,9 @@ struct MemberDetailView: View {
                         header(member)
                         duesTiles
                         actions(member)
-                        pendingSection
                         discountsSection
                         planSection(member)
-                        historySection(member)
+                        PlanTimelineSection(rows: timeline, formatted: viewModel.formatted, onSelect: { timelineRow = $0 })
                         if let notes = member.notes {
                             GymSection("Notes") { Text(notes).foregroundStyle(theme.base.text) }
                         }
@@ -49,7 +50,6 @@ struct MemberDetailView: View {
                     .padding(ManiSpacing.lg)
                 }
                 .task(id: member.updatedAt) {
-                    history = await viewModel.planHistory(memberId: member.id)
                     await reloadDues()
                 }
                 .sheet(isPresented: $showingPayment, onDismiss: { Task { await reloadDues() } }) {
@@ -59,8 +59,22 @@ struct MemberDetailView: View {
                     PaymentHistoryView(viewModel: viewModel.payments, member: member, onClose: { showingPaymentHistory = false })
                 }
                 .sheet(item: $discountSheet, onDismiss: { Task { await reloadDues() } }) { sheet in
-                    DiscountFormView(viewModel: viewModel.payments, member: member, planTitle: planTitle(member), editing: sheet.discount,
+                    DiscountFormView(viewModel: viewModel.payments, member: member, planTitle: planTitle(member), editing: sheet.discount, initialStartMonth: sheet.startMonth,
                                      onClose: { discountSheet = nil })
+                }
+                .confirmationDialog(timelineRow.map { PlanTimelineSection.label($0) } ?? "", isPresented: Binding(get: { timelineRow != nil }, set: { if !$0 { timelineRow = nil } }), titleVisibility: .visible) {
+                    if let row = timelineRow, !row.isLocked {
+                        Button("Set plan from here") { setPlanRow = row }
+                        Button("Add offer") { discountSheet = DiscountSheet(discount: nil, startMonth: row.startMonth) }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    if timelineRow?.isLocked == true {
+                        Text("This cycle has a payment, so its plan and offers are locked.")
+                    }
+                }
+                .sheet(item: $setPlanRow, onDismiss: { Task { await reloadDues() } }) { row in
+                    SetPlanSheet(viewModel: viewModel, memberId: member.id, row: row, onClose: { setPlanRow = nil })
                 }
                 .sheet(isPresented: $showingEdit) {
                     AddMemberView(viewModel: viewModel, isPresented: $showingEdit, editing: member)
@@ -131,16 +145,6 @@ struct MemberDetailView: View {
     }
 
     @ViewBuilder
-    private var pendingSection: some View {
-        if !pending.isEmpty {
-            GymSection("Pending months") {
-                ForEach(pending) { cycle in
-                    ManiBreakdownRow(label: DueReminder.label(cycle), value: viewModel.formatted(cycle.balance))
-                }
-            }
-        }
-    }
-
     /// Discount runs, newest first. A running one can be ended; an ended one can be resumed as a new run.
     private var discountsSection: some View {
         VStack(alignment: .leading, spacing: ManiSpacing.sm) {
@@ -208,36 +212,6 @@ struct MemberDetailView: View {
         }
     }
 
-    @ViewBuilder
-    private func historySection(_ member: Member) -> some View {
-        if history.count > 1 {
-            GymSection("Plan history") {
-                ForEach(history.sorted { $0.createdAt > $1.createdAt }) { entry in
-                    VStack(alignment: .leading, spacing: 2) {
-                        ManiBreakdownRow(
-                            label: Self.dateText(Self.effectiveDate(entry, member: member)),
-                            value: "\(entry.title) · \(entry.billingCycle.title) · \(viewModel.formatted(entry.fee.total))"
-                        )
-                        if let detail = Self.changeDetail(entry) {
-                            Text(detail).font(.footnote).foregroundStyle(theme.base.textSecondary)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /// The day the entry's plan took effect: the member's billing day in its month.
-    private static func effectiveDate(_ entry: MemberPlanHistory, member: Member) -> Double {
-        DuesCalculator.cycleStartDate(month: entry.month, joinedOn: member.joinedOn)
-    }
-
-    /// "Moved to yearly · by owner@gym.com", or nil for the joining entry.
-    private static func changeDetail(_ entry: MemberPlanHistory) -> String? {
-        let parts = [entry.reason, entry.changedBy.map { "by \($0)" }, "recorded \(dateText(entry.createdAt))"].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-
     private func footer(_ member: Member) -> some View {
         VStack(spacing: ManiSpacing.xs) {
             Button(member.status == .active ? "Deactivate member" : "Activate member") {
@@ -264,6 +238,7 @@ struct MemberDetailView: View {
     private func reloadDues() async {
         dues = await viewModel.payments.dues(memberId: memberId)
         pending = await viewModel.payments.pendingMonths(memberId: memberId)
+        timeline = await viewModel.payments.planTimeline(memberId: memberId)
         discounts = await viewModel.payments.discounts(memberId: memberId)
     }
 
@@ -297,5 +272,7 @@ struct MemberDetailView: View {
 /// What the discount form is opened for. Carrying the discount in the item means the form is built with it, never with a stale value.
 struct DiscountSheet: Identifiable {
     let discount: MemberDiscount?
-    var id: String { discount?.id ?? "new" }
+    /// For a new discount opened from a timeline row: the cycle to start from.
+    var startMonth: String?
+    var id: String { discount?.id ?? "new \(startMonth ?? "")" }
 }

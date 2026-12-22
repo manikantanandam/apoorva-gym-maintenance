@@ -9,6 +9,20 @@ public protocol SyncRecord: Codable, Sendable {
     var syncedAt: Double { get }
 }
 
+/// How a write that waited for Firestore ended.
+public enum RemoteWriteResult: Sendable, Equatable {
+    /// The server accepted it.
+    case confirmed
+    /// Not confirmed in time (offline or slow), but Firestore holds the write and sends it once connected.
+    case queued
+    /// The server refused it (rules, not signed in). Nothing was changed.
+    case rejected(String)
+}
+
+public enum RemoteWriteError: Error, Equatable, Sendable {
+    case rejected(String)
+}
+
 extension Member: SyncRecord {
     public static var collection: String { "members" }
     public var syncedAt: Double { updatedAt }

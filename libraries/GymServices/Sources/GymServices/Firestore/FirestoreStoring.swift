@@ -22,6 +22,9 @@ public protocol FirestoreStoring: Sendable {
     func getDocument(path: String) async throws -> StoreDocument?
     /// Documents in the collection at `path`. With `updatedAfter`, only those whose `serverUpdatedAt` is later.
     func getDocuments(path: String, updatedAfter: Date?) async throws -> [StoreDocument]
+    /// Writes and waits for the server's answer. Returns when the server accepted it, throws when it refused it.
+    /// While offline this waits until the connection is back (no timeout yet).
+    func commitData(_ data: [String: Any], path: String, merge: Bool) async throws
     /// Not async on purpose: Firestore queues the write offline and only acknowledges it once online.
     func setData(_ data: [String: Any], path: String, merge: Bool) throws
 }
@@ -51,7 +54,11 @@ public final class FirebaseFirestoreStore: FirestoreStoring, @unchecked Sendable
         var query: Query = try database().collection(path)
         if let updatedAfter { query = query.whereField("serverUpdatedAt", isGreaterThan: Timestamp(date: updatedAfter)) }
         let snapshot = try await query.getDocuments()
-        return snapshot.documents.map { StoreDocument(id: $0.documentID, data: $0.data() ?? [:]) }
+        return snapshot.documents.map { StoreDocument(id: $0.documentID, data: $0.data()) }
+    }
+
+    public func commitData(_ data: [String: Any], path: String, merge: Bool) async throws {
+        try await database().document(path).setData(Self.resolvingSentinels(data), merge: merge)
     }
 
     public func setData(_ data: [String: Any], path: String, merge: Bool) throws {

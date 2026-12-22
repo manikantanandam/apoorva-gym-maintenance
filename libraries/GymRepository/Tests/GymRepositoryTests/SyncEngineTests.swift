@@ -20,6 +20,10 @@ private final class FakeStore: FirestoreStoring, @unchecked Sendable {
         }
     }
 
+    func commitData(_ data: [String: Any], path: String, merge: Bool) async throws {
+        try setData(data, path: path, merge: merge)
+    }
+
     func setData(_ data: [String: Any], path: String, merge: Bool) throws {
         var stored = data
         stored["serverUpdatedAt"] = Date()

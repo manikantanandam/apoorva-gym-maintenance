@@ -27,14 +27,17 @@ public struct CycleChoice: Identifiable, Hashable, Sendable {
     public var fee: MemberFee
     /// The day the cycle begins (the member's joining day in `startMonth`), epoch seconds.
     public var startDate: Double
+    /// True when a payment has been recorded against this cycle's bill, so nothing that changes it can be applied.
+    public var isPaid: Bool
     public var id: String { startMonth }
 
-    public init(startMonth: String, lastMonth: String, months: Int, fee: MemberFee, startDate: Double = 0) {
+    public init(startMonth: String, lastMonth: String, months: Int, fee: MemberFee, startDate: Double = 0, isPaid: Bool = false) {
         self.startMonth = startMonth
         self.lastMonth = lastMonth
         self.months = months
         self.fee = fee
         self.startDate = startDate
+        self.isPaid = isPaid
     }
 }
 

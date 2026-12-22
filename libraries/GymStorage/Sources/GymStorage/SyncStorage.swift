@@ -59,7 +59,7 @@ public final actor SyncCursorStorage {
 extension GymDatabase {
     /// Every row of `gymId`, deleted ones included, so deletions can be pushed.
     public func allRecords<R: SyncRecord & SQLCodable>(_ type: R.Type, gymId: String) async throws -> [R] {
-        try await withContext { context in
+        try withContext { context in
             try context.fetchAll(R.self, where: SQLColumn(name: "gymId", type: .text).equals(SQLValue(gymId)))
         }
     }
@@ -67,7 +67,7 @@ extension GymDatabase {
     /// Writes remote records that are newer than the local copy (or new), in one transaction, without touching
     /// the push hook. The newer copy wins; equal or older remote copies are ignored. Returns how many were applied.
     public func applyRemote<R: SyncRecord & SQLCodable>(_ records: [R]) async throws -> Int {
-        try await withContext { context in
+        try withContext { context in
             var applied = 0
             try context.transaction {
                 for remote in records {

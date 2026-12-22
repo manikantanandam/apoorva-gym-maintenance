@@ -69,6 +69,14 @@ public final class PaymentsViewModel {
         (try? await repository.cycleChoices(memberId: memberId)) ?? []
     }
 
+    func planTimeline(memberId: String) async -> [PlanTimelineRow] {
+        (try? await repository.planTimeline(memberId: memberId)) ?? []
+    }
+
+    func planStartChoices(memberId: String, months: Int) async -> [CycleChoice] {
+        (try? await repository.planStartChoices(memberId: memberId, months: months)) ?? []
+    }
+
     /// Returns true when the discount was saved, so the caller can dismiss its form.
     func addDiscount(memberId: String, _ details: NewDiscount) async -> Bool {
         do {
@@ -236,6 +244,10 @@ public final class PaymentsViewModel {
         do {
             try await repository.deletePayment(id: id)
             await load()
+        } catch RemoteWriteError.rejected(let message) {
+            // Firestore refused it, so the payment is still there on this phone too.
+            logger.error("Server refused the payment delete: \(message)")
+            errorMessage = "The server refused the delete. Check your sign-in and connection, then try again."
         } catch {
             logger.error("Deleting payment failed: \(error.localizedDescription)")
             errorMessage = "Could not delete the payment."

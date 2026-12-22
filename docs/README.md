@@ -12,6 +12,7 @@ Offline-first gym management app (Swift and SwiftUI, Skip for iOS and Android). 
 | 06 | [Roadmap and risks](06-roadmap-and-risks.md) | Milestones, risks, open questions |
 | 07 | [Data model](07-data-model.md) | Entities, derived values |
 | 08 | [Firestore layout and rules](08-firestore-and-rules.md) | Collections, onboarding, rules plan, sync |
+| 09 | [Requirements tracker](09-requirements-tracker.md) | What is done, unverified or open. New work is added here first |
 
 **Decisions log:** one file per topic in [`decisions/`](decisions/README.md). Check it before re-exploring a topic.
 

@@ -28,7 +28,11 @@ struct DiscountFormView: View {
     @State var personal = ""
     @State var isSaving = false
 
-    init(viewModel: PaymentsViewModel, member: Member, planTitle: String, editing: MemberDiscount?, onClose: @escaping () -> Void) {
+    /// For a new discount opened from a timeline row: the cycle to start from.
+    let initialStartMonth: String?
+
+    init(viewModel: PaymentsViewModel, member: Member, planTitle: String, editing: MemberDiscount?, initialStartMonth: String? = nil, onClose: @escaping () -> Void) {
+        self.initialStartMonth = initialStartMonth
         self.viewModel = viewModel
         self.member = member
         self.planTitle = planTitle
@@ -100,20 +104,10 @@ struct DiscountFormView: View {
                         if choices.isEmpty {
                             Text("No billing cycles yet.").foregroundStyle(theme.base.textSecondary)
                         } else {
-                            if let editing {
-                                // The start of a running discount stays put, so the months it already covered keep it.
-                                HStack {
-                                    Text("Starts")
-                                    Spacer()
-                                    Text(selectedStart.map { title($0) } ?? editing.fromMonth).foregroundStyle(theme.base.textSecondary)
-                                }
-                                .foregroundStyle(theme.base.text)
-                            } else {
-                                Picker("Starts", selection: $startId) {
-                                    ForEach(choices) { choice in Text(title(choice)).tag(Optional(choice.id)) }
-                                }
-                                .foregroundStyle(theme.base.text)
+                            Picker("Starts", selection: $startId) {
+                                ForEach(startChoices) { choice in Text(title(choice)).tag(Optional(choice.id)) }
                             }
+                            .foregroundStyle(theme.base.text)
                             Toggle("Ends", isOn: $hasEnd).foregroundStyle(theme.base.text)
                             if hasEnd {
                                 Picker("Last discounted cycle", selection: $endId) {
@@ -122,7 +116,7 @@ struct DiscountFormView: View {
                                 .foregroundStyle(theme.base.text)
                             }
                             Text(editing != nil
-                                 ? "To give a discount from a later cycle, keep this one and use Add discount."
+                                 ? "Moving the start or end is refused when it would change a bill that already has payments."
                                  : hasEnd
                                  ? "Applies to every billing cycle from the first to the last one chosen."
                                  : "Applies from that cycle until you end it. A bill that already has payments can't change.")
@@ -142,12 +136,23 @@ struct DiscountFormView: View {
             }
         }
         .background(theme.base.background.ignoresSafeArea())
+        // A last cycle before the new start makes no sense; follow the start instead.
+        .onChange(of: startId) {
+            if let start = selectedStart, let end = choices.first(where: { $0.id == endId }), end.startMonth < start.startMonth {
+                endId = start.id
+            }
+        }
         .task {
             viewModel.errorMessage = nil
             choices = await viewModel.cycleChoices(memberId: member.id)
             existing = await viewModel.discounts(memberId: member.id).filter { $0.id != editing?.id }
-            // The cycle running now: the last one that has begun (the final choice is the next one).
-            startId = (choices.count > 1 ? choices[choices.count - 2] : choices.first)?.id
+            // The cycle running now: the last one that has begun (the final choice is the next one). A paid bill can't
+            // take a discount, so when it is paid the next cycle is the default.
+            let running = choices.count > 1 ? choices[choices.count - 2] : choices.first
+            startId = (running.map { !$0.isPaid } ?? false) ? running?.id : choices.last?.id
+            if editing == nil, let month = initialStartMonth, let choice = startChoices.first(where: { $0.startMonth == month }) {
+                startId = choice.id
+            }
             endId = startId
             if let editing {
                 startId = choices.first { $0.startMonth <= editing.fromMonth && editing.fromMonth <= $0.lastMonth }?.id ?? choices.first?.id
@@ -199,10 +204,23 @@ struct DiscountFormView: View {
 
     private var selectedStart: CycleChoice? { choices.first { $0.id == startId } }
 
-    /// Cycles from the chosen start onwards.
+    /// Cycles a discount can start from: those whose bill has no payment. The one an edited discount already starts or
+    /// ends on stays listed so the form can still show it.
+    private var startChoices: [CycleChoice] {
+        choices.filter { !$0.isPaid || isEditedBoundary($0) }
+    }
+
+    /// Cycles from the chosen start onwards, up to the first paid bill: a discount can't run over one.
     private var endChoices: [CycleChoice] {
         guard let start = selectedStart else { return choices }
-        return choices.filter { $0.startMonth >= start.startMonth }
+        let from = choices.filter { $0.startMonth >= start.startMonth }
+        return Array(from.prefix { !$0.isPaid || $0.id == start.id || isEditedBoundary($0) })
+    }
+
+    private func isEditedBoundary(_ choice: CycleChoice) -> Bool {
+        guard let editing else { return false }
+        let covers = { (month: String) in choice.startMonth <= month && month <= choice.lastMonth }
+        return covers(editing.fromMonth) || (editing.toMonth.map(covers) ?? false)
     }
 
     private var valueLabel: String {
@@ -299,7 +317,7 @@ struct DiscountFormView: View {
             kind: kind,
             value: enteredValue,
             split: currentSplit,
-            fromMonth: editing?.fromMonth ?? start.startMonth,
+            fromMonth: start.startMonth,
             toMonth: selectedEnd?.lastMonth,
             note: note
         )

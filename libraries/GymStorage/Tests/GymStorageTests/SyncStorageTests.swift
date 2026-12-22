@@ -72,3 +72,47 @@ private final class Pushed: @unchecked Sendable {
     #expect(applied == 3)
     #expect(try await MemberLocalStorage(database: database).getMembers(gymId: "g").count == 3)
 }
+
+@Test func aDeleteTheServerRefusesChangesNothingLocally() async throws {
+    let database = try GymDatabase(filepath: ":memory:")
+    let pushed = Pushed()
+    let storage = PaymentLocalStorage(
+        database: database,
+        onSave: { pushed.add($0.id) },
+        remoteWrite: { _ in .rejected("permission-denied") }
+    )
+    try await database.withContext { try $0.save(Payment(id: "p", gymId: "g", memberId: "m", amount: 500)) }
+
+    await #expect(throws: RemoteWriteError.rejected("permission-denied")) {
+        try await storage.markAsDeleted(id: "p")
+    }
+
+    #expect(try await storage.getPayment(id: "p")?.isDeleted == false)
+    #expect(pushed.ids.isEmpty)
+}
+
+@Test(arguments: [RemoteWriteResult.confirmed, .queued])
+func aDeleteTheServerAcceptsOrQueuesIsAppliedLocallyWithoutASecondPush(result: RemoteWriteResult) async throws {
+    let database = try GymDatabase(filepath: ":memory:")
+    let pushed = Pushed()
+    let storage = PaymentLocalStorage(database: database, onSave: { pushed.add($0.id) }, remoteWrite: { _ in result })
+    try await database.withContext { try $0.save(Payment(id: "p", gymId: "g", memberId: "m", amount: 500)) }
+
+    try await storage.markAsDeleted(id: "p")
+
+    #expect(try await storage.getPayment(id: "p")?.isDeleted == true)
+    #expect(pushed.ids.isEmpty)
+}
+
+@Test func discountsAndAdjustmentsDeleteRemoteFirstToo() async throws {
+    let database = try GymDatabase(filepath: ":memory:")
+    let discounts = MemberDiscountLocalStorage(database: database, remoteWrite: { _ in .rejected("no") })
+    try await database.withContext {
+        try $0.save(MemberDiscount(id: "d", gymId: "g", memberId: "m", kind: .percent, value: 10, fromMonth: "2026-07"))
+    }
+
+    await #expect(throws: RemoteWriteError.rejected("no")) {
+        try await discounts.markAsDeleted(id: "d")
+    }
+    #expect(try await discounts.getDiscount(id: "d")?.isDeleted == false)
+}

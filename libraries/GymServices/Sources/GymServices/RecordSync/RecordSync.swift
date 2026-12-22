@@ -41,6 +41,21 @@ public final class RecordSync<Record: SyncRecord>: @unchecked Sendable {
         }
     }
 
+    /// Writes the record and waits for the server's answer, for changes that must not be lost or silently refused
+    /// (deletes). Without a store (Firebase not configured) there is nothing to wait for, so it counts as queued.
+    public func commit(_ record: Record) async -> RemoteWriteResult {
+        guard let store else { return .queued }
+        do {
+            var data = try Firestore.Encoder().encode(record)
+            data["serverUpdatedAt"] = StoreSentinel.serverTimestamp
+            try await store.commitData(data, path: path(record.gymId, record.id), merge: true)
+            return .confirmed
+        } catch {
+            logger.error("Committing \(Record.collection) \(record.id) failed: \(String(describing: error))")
+            return .rejected(error.localizedDescription)
+        }
+    }
+
     /// Everything when `since` is nil, otherwise what the server committed after it. Throws when offline.
     public func fetch(gymId: String, since: Date?) async throws -> RecordFetchResult<Record> {
         guard let store else { return RecordFetchResult(records: [], latestServerUpdate: nil) }
