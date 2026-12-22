@@ -48,31 +48,24 @@ struct PlanTimelineSection: View {
 
     private func card(_ group: PlanTimelineGroup) -> some View {
         let row = group.first
-        return VStack(alignment: .leading, spacing: ManiSpacing.sm) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 2) {
-                    if row.isPaused {
-                        Text("Paused").fontWeight(.semibold).foregroundStyle(theme.base.text)
-                        Text("Nothing billed").font(.footnote).foregroundStyle(theme.base.textSecondary)
-                    } else if row.hasPlan {
-                        Text(row.planName ?? "Custom").fontWeight(.semibold).foregroundStyle(theme.base.text)
-                        Text(row.billingCycle.title).font(.footnote).foregroundStyle(theme.base.textSecondary)
-                    } else {
-                        Text("No plan set").fontWeight(.semibold).foregroundStyle(theme.base.error)
-                    }
-                    Text(Self.label(group)).font(.footnote).foregroundStyle(theme.base.textSecondary)
+        return VStack(alignment: .leading, spacing: ManiSpacing.md) {
+            HStack(alignment: .firstTextBaseline) {
+                if row.isPaused {
+                    Text("Paused").font(.headline).foregroundStyle(theme.base.text)
+                } else if row.hasPlan {
+                    Text(row.planName ?? "Custom").font(.headline).foregroundStyle(theme.base.text)
+                } else {
+                    Text("No plan set").font(.headline).foregroundStyle(theme.base.error)
                 }
                 Spacer()
-                if !row.isPaused {
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(formatted(group.totalCharged)).font(.title3.weight(.bold)).foregroundStyle(theme.base.text)
-                        Text(group.billedCycles == 1 ? "1 cycle billed" : "\(group.billedCycles) cycles billed")
-                            .font(.caption).foregroundStyle(theme.base.textSecondary)
-                    }
+                if row.hasPlan && !row.isPaused {
+                    ManiStatusBadge(row.billingCycle.title, kind: .neutral)
                 }
             }
-            ForEach(group.rows) { line in
-                cycleLine(line)
+            VStack(spacing: ManiSpacing.sm) {
+                ForEach(group.rows) { line in
+                    cycleLine(line)
+                }
             }
             if let note = row.note {
                 Text(note).font(.footnote).foregroundStyle(theme.base.textSecondary)
@@ -80,7 +73,7 @@ struct PlanTimelineSection: View {
             if let open = group.firstOpen {
                 if group.rows.contains(where: { $0.isLocked }) {
                     Text("Cycles with a payment are locked. Changes start from \(Self.label(open)).")
-                        .font(.footnote).foregroundStyle(theme.base.textSecondary)
+                        .font(.caption).foregroundStyle(theme.base.textSecondary)
                 }
                 HStack(spacing: ManiSpacing.sm) {
                     ManiChip(row.isPaused ? "Resume" : (row.hasPlan ? "Change plan" : "Set plan")) { onSetPlan(open) }
@@ -90,43 +83,59 @@ struct PlanTimelineSection: View {
                 }
             } else {
                 Text("Locked: every cycle here has a payment, so its plan and offers can't change.")
-                    .font(.footnote).foregroundStyle(theme.base.textSecondary)
+                    .font(.caption).foregroundStyle(theme.base.textSecondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// One cycle inside a card: its dates, price after offers, and whether it is paid.
-    @ViewBuilder
+    /// One cycle inside a card, on its own panel: dates, price after offers, status, then its offers.
     private func cycleLine(_ line: PlanTimelineRow) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(Self.label(line)).font(.subheadline).foregroundStyle(theme.base.text)
-                Text(statusText(line)).font(.caption).foregroundStyle(theme.base.textSecondary)
-            }
-            Spacer()
-            if !line.isPaused {
-                if line.discount > 0 {
-                    Text(formatted(line.gross)).font(.caption).strikethrough().foregroundStyle(theme.base.textSecondary)
+        VStack(alignment: .leading, spacing: ManiSpacing.sm) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(Self.label(line)).font(.subheadline.weight(.semibold)).foregroundStyle(theme.base.text)
+                    ManiStatusBadge(statusText(line), kind: statusKind(line))
                 }
-                Text(formatted(line.charged)).font(.subheadline.weight(.semibold)).foregroundStyle(theme.base.text)
+                Spacer()
+                if !line.isPaused {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(formatted(line.charged)).font(.headline).foregroundStyle(theme.base.text)
+                        if line.discount > 0 {
+                            Text(formatted(line.gross)).font(.caption).strikethrough().foregroundStyle(theme.base.textSecondary)
+                        }
+                    }
+                }
+            }
+            if !line.isPaused {
+                offerTags(line)
             }
         }
-        if !line.isPaused {
-            offerTags(line)
-        }
+        .padding(ManiSpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(theme.base.background.opacity(0.6))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func statusKind(_ row: PlanTimelineRow) -> ManiStatusKind {
+        if row.isUpcoming || row.isPaused { return .neutral }
+        return row.status == .paid ? .success : .warning
     }
 
     /// The offers on this cycle as tags (tap to edit or remove), and a "+ Offer" that starts a new one on just this cycle.
     /// Offers can run over several cycles, so the tag shows its range; changing it changes every cycle it covers.
+    @ViewBuilder
     private func offerTags(_ line: PlanTimelineRow) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: ManiSpacing.sm) {
-                ForEach(line.offers) { offer in
-                    ManiChip(offer.label(currency: currency) + " · " + Self.range(offer)) { chosenOffer = offer }
-                }
-                if !line.isLocked {
-                    ManiChip("+ Offer") { onAddOffer(line) }
+        if !line.offers.isEmpty || !line.isLocked {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: ManiSpacing.sm) {
+                    ForEach(line.offers) { offer in
+                        ManiChip(offer.label(currency: currency) + " · " + Self.range(offer)) { chosenOffer = offer }
+                    }
+                    if !line.isLocked {
+                        Button("+ Offer") { onAddOffer(line) }
+                            .font(.footnote.weight(.semibold))
+                    }
                 }
             }
         }
@@ -146,11 +155,6 @@ struct PlanTimelineSection: View {
     static func range(_ discount: MemberDiscount) -> String {
         guard let to = discount.toMonth else { return "\(monthText(discount.fromMonth)) onwards" }
         return "\(monthText(discount.fromMonth)) - \(monthText(to))"
-    }
-
-    /// "Jul 2026 to Sep 2026" for a club of cycles, else the single cycle's label.
-    static func label(_ group: PlanTimelineGroup) -> String {
-        group.cycles == 1 ? label(group.first) : monthText(group.first.startMonth) + " to " + monthText(group.last.lastMonth)
     }
 
     /// "Jul 2026" for a one-month cycle, "Aug 2026 to Oct 2026" for a longer one.

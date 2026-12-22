@@ -95,40 +95,49 @@ struct MemberDetailView: View {
         .background(theme.base.background.ignoresSafeArea())
     }
 
-    private func feeRow(_ title: String, _ value: String, isTotal: Bool = false) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            Text(value)
-        }
-        .font(isTotal ? .headline : .subheadline)
-        .foregroundStyle(isTotal ? theme.base.text : theme.base.textSecondary)
-    }
-
     private func header(_ member: Member) -> some View {
         ManiCard {
-            VStack(spacing: ManiSpacing.sm) {
-                ManiAvatar(initials: member.initials, size: 72)
-                Text(member.name).font(.title2.weight(.semibold)).foregroundStyle(theme.base.text)
-                if !member.phone.isEmpty {
-                    Text(member.phone).font(.subheadline).foregroundStyle(theme.base.textSecondary)
+            VStack(alignment: .leading, spacing: ManiSpacing.md) {
+                HStack(spacing: ManiSpacing.md) {
+                    ManiAvatar(initials: member.initials, size: 56)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(member.name).font(.title3.weight(.semibold)).foregroundStyle(theme.base.text)
+                        if !member.phone.isEmpty {
+                            Text(member.phone).font(.subheadline).foregroundStyle(theme.base.textSecondary)
+                        }
+                        HStack(spacing: ManiSpacing.sm) {
+                            ManiStatusBadge(member.status == .active ? "Active" : "Inactive", kind: member.status == .active ? .success : .neutral)
+                            ManiStatusBadge(planTitle(member), kind: .neutral)
+                        }
+                    }
+                    Spacer()
                 }
-                HStack(spacing: ManiSpacing.sm) {
-                    ManiStatusBadge(member.status == .active ? "Active" : "Inactive", kind: member.status == .active ? .success : .neutral)
-                    ManiStatusBadge(planTitle(member), kind: .neutral)
-                }
-                Text("Joined \(Self.dateText(member.joinedOn))").font(.footnote).foregroundStyle(theme.base.textSecondary)
                 Divider()
-                VStack(spacing: ManiSpacing.xs) {
-                    feeRow("Billing cycle", member.billingCycle.title)
-                    feeRow("Cardio", viewModel.formatted(member.fee.cardio))
-                    feeRow("Strength", viewModel.formatted(member.fee.strength))
-                    feeRow("Personal training", viewModel.formatted(member.fee.personal))
-                    feeRow("Total per cycle", viewModel.formatted(member.fee.total), isTotal: true)
+                HStack(alignment: .top) {
+                    feeCell("Cardio", member.fee.cardio)
+                    feeCell("Strength", member.fee.strength)
+                    feeCell("Personal", member.fee.personal)
+                }
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Total per cycle").font(.footnote).foregroundStyle(theme.base.textSecondary)
+                        Text("\(member.billingCycle.title) · joined \(Self.dateText(member.joinedOn))")
+                            .font(.caption).foregroundStyle(theme.base.textSecondary)
+                    }
+                    Spacer()
+                    Text(viewModel.formatted(member.fee.total)).font(.title3.weight(.bold)).foregroundStyle(theme.base.text)
                 }
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private func feeCell(_ title: String, _ amount: Int) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption).foregroundStyle(theme.base.textSecondary)
+            Text(viewModel.formatted(amount)).font(.subheadline.weight(.semibold)).foregroundStyle(theme.base.text)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
