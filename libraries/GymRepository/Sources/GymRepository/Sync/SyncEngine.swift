@@ -140,7 +140,7 @@ public actor SyncEngine {
                 statuses[collection.key]?.lastError = nil
             } catch {
                 statuses[collection.key]?.lastError = error.localizedDescription
-                logger.error("Sync failed for \(collection.key): \(error.localizedDescription)")
+                logger.error("Sync failed for \(collection.key): \(String(describing: error))")
                 crashReporting.recordNonFatal(error, context: "sync.\(collection.key)")
                 analytics.log(.syncFailed(collection: collection.key))
                 failed = true

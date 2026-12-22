@@ -62,3 +62,13 @@ private final class Pushed: @unchecked Sendable {
     private(set) var ids: [String] = []
     func add(_ id: String) { ids.append(id) }
 }
+
+@Test func applyingSeveralRemoteRecordsInOneBatchWorks() async throws {
+    let database = try GymDatabase(filepath: ":memory:")
+    let batch = (1...3).map { Member(id: "m\($0)", gymId: "g", name: "Member \($0)", updatedAt: Double($0)) }
+
+    let applied = try await database.applyRemote(batch)
+
+    #expect(applied == 3)
+    #expect(try await MemberLocalStorage(database: database).getMembers(gymId: "g").count == 3)
+}

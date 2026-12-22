@@ -74,7 +74,9 @@ extension GymDatabase {
                     if let local = try context.fetch(R.self, primaryKeys: [.text(remote.id)]), local.syncedAt >= remote.syncedAt {
                         continue
                     }
-                    try context.save(remote)
+                    // Not `context.save`: it opens its own transaction, and SQLite can't nest them.
+                    try context.delete(instances: [remote])
+                    try context.insert(remote)
                     applied += 1
                 }
             }
