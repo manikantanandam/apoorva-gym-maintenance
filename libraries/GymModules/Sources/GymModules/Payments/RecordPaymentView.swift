@@ -40,8 +40,18 @@ struct RecordPaymentView: View {
                             text: Binding(get: { amount }, set: { amount = $0; amountEdited = true }),
                             placeholder: "0", keyboard: .number, submitKind: .next
                         )
-                        if let hint = splitHint {
-                            Text(hint).font(.footnote).foregroundStyle(theme.base.textSecondary)
+                        if !splitLines.isEmpty {
+                            VStack(alignment: .leading, spacing: ManiSpacing.xs) {
+                                Text("Split across cycles").font(.caption).foregroundStyle(theme.base.textSecondary)
+                                ForEach(splitLines.indices, id: \.self) { index in
+                                    HStack {
+                                        Text(splitLines[index].label)
+                                        Spacer()
+                                        Text(splitLines[index].amount).fontWeight(.semibold)
+                                    }
+                                    .font(.footnote)
+                                }
+                            }
                         }
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: ManiSpacing.sm) {
@@ -84,37 +94,49 @@ struct RecordPaymentView: View {
         }
         ForEach(pending) { cycle in
             Button { toggle(cycle) } label: {
-                HStack {
+                HStack(alignment: .top, spacing: ManiSpacing.md) {
                     Image(systemName: selected.contains(cycle.startMonth) ? "checkmark.square.fill" : "square")
+                        .font(.title3)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(DueReminder.label(cycle))
+                        Text(DueReminder.fullLabel(cycle)).font(.subheadline).fontWeight(.semibold)
                         if let detail = cycleDetail(cycle) {
                             Text(detail).font(.caption).foregroundStyle(theme.base.textSecondary)
                         }
                     }
-                    Spacer()
-                    Text(cycle.paid > 0
-                         ? "\(viewModel.formatted(cycle.balance)) left of \(viewModel.formatted(cycle.charged))"
-                         : viewModel.formatted(cycle.balance))
+                    Spacer(minLength: ManiSpacing.sm)
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(viewModel.formatted(cycle.balance)).font(.headline)
+                        if cycle.paid > 0 {
+                            Text("left of \(viewModel.formatted(cycle.charged))").font(.caption).foregroundStyle(theme.base.textSecondary)
+                        }
+                    }
                 }
                 .foregroundStyle(theme.base.text)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            if cycle.id != pending.last?.id { Divider() }
         }
     }
 
+    /// "Quarterly · Quarterly 2026" repeats itself, so the billing cycle is dropped when the plan name already says it.
     private func cycleDetail(_ cycle: PendingCycle) -> String? {
-        let parts = [cycle.billingCycle?.title, cycle.planName].compactMap { $0 }
+        var parts: [String] = []
+        if let name = cycle.planName, !name.isEmpty { parts.append(name) }
+        if let title = cycle.billingCycle?.title, !parts.contains(where: { $0.localizedCaseInsensitiveContains(title) }) {
+            parts.insert(title, at: 0)
+        }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    /// Shows how the amount will be shared when more than one month is ticked.
-    private var splitHint: String? {
-        guard selectedCycles.count > 1, let value = Int(amount.trimmingCharacters(in: .whitespaces)), value > 0 else { return nil }
+    /// How the amount will be shared when more than one month is ticked, one line per cycle.
+    private var splitLines: [(label: String, amount: String)] {
+        guard selectedCycles.count > 1, let value = Int(amount.trimmingCharacters(in: .whitespaces)), value > 0 else { return [] }
         let parts = PaymentSplitter.split(amount: value, across: selectedCycles)
         return parts.compactMap { part in
             guard let month = part.month, let cycle = selectedCycles.first(where: { $0.startMonth == month }) else { return nil }
-            return "\(DueReminder.label(cycle)): \(viewModel.formatted(part.amount))"
-        }.joined(separator: " · ")
+            return (DueReminder.fullLabel(cycle), viewModel.formatted(part.amount))
+        }
     }
 
     private func toggle(_ cycle: PendingCycle) {

@@ -34,6 +34,21 @@ public enum DueReminder {
         return endYear == year ? "\(names[month - 1]) - \(endName) \(year)" : "\(names[month - 1]) \(year) - \(endName) \(endYear)"
     }
 
+    /// "1 Jul 2026 - 31 Jul 2026": the cycle's first and last day, in full.
+    public static func fullLabel(_ cycle: PendingCycle) -> String {
+        let names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        let parts = cycle.startMonth.split(separator: "-")
+        guard parts.count == 2, let year = Int(parts[0]), let month = Int(parts[1]), month >= 1, month <= 12 else {
+            return cycle.startMonth
+        }
+        let end = year * 12 + (month - 1) + max(cycle.months, 1) - 1
+        let endYear = end / 12
+        let endMonth = end % 12
+        let leap = endYear % 4 == 0 && (endYear % 100 != 0 || endYear % 400 == 0)
+        let lastDay = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][endMonth]
+        return "1 \(names[month - 1]) \(year) - \(lastDay) \(names[endMonth]) \(endYear)"
+    }
+
     private static func money(_ amount: Int, _ currency: String) -> String {
         currency == "INR" ? "₹\(amount)" : "\(amount) \(currency)"
     }
