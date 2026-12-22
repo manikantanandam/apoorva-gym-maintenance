@@ -48,3 +48,11 @@ With several months pending, the member page shows one **Plan timeline** instead
 - Each cycle is a line inside the card with its dates, price after offers (gross struck through) and paid status. The upcoming cycle is a line too.
 - Offers and payments do not split a card. Each cycle line shows its offers as tags (tap for Edit/Remove) and a "+ Offer" for unpaid cycles; the line shows the discounted price. A new offer from a line covers just that cycle until extended; a tag shows its range and editing it changes every cycle it covers.
 - Buttons act from the first cycle that has no payment; the plan sheet's "From" picker chooses another. Cycles with a payment stay locked.
+
+## Member screen style (locked 2026-12-22)
+Approved by the owner. Change it only when they ask.
+- **Header card:** small avatar at the left with name, phone, Active and plan badges; a divider; Cardio / Strength / Personal as three columns; "Total per cycle" row with billing cycle and joining date, total in bold.
+- **Plan card:** plan name left, billing-cycle badge top right on the same line. No group total, no date range or "N cycles billed" in the header.
+- **Cycle panel** (one per cycle, inside the card): dates and final price in bold (gross struck through below when discounted); status badge (Paid green, Unpaid/Partly paid amber, Next cycle/Paused grey); offer tags and a plain "+ Offer" text button inside the panel.
+- **Card footer:** Change plan and Pause chips on one row. Paid cycles show no "+ Offer".
+- No "changed by" text on cards.
