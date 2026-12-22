@@ -86,7 +86,12 @@ struct RecordPaymentView: View {
             Button { toggle(cycle) } label: {
                 HStack {
                     Image(systemName: selected.contains(cycle.startMonth) ? "checkmark.square.fill" : "square")
-                    Text(DueReminder.label(cycle))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(DueReminder.label(cycle))
+                        if let detail = cycleDetail(cycle) {
+                            Text(detail).font(.caption).foregroundStyle(theme.base.textSecondary)
+                        }
+                    }
                     Spacer()
                     Text(cycle.paid > 0
                          ? "\(viewModel.formatted(cycle.balance)) left of \(viewModel.formatted(cycle.charged))"
@@ -95,6 +100,11 @@ struct RecordPaymentView: View {
                 .foregroundStyle(theme.base.text)
             }
         }
+    }
+
+    private func cycleDetail(_ cycle: PendingCycle) -> String? {
+        let parts = [cycle.billingCycle?.title, cycle.planName].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     /// Shows how the amount will be shared when more than one month is ticked.

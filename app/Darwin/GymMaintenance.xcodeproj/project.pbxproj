@@ -7,13 +7,13 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		A1B2C3D4E5F6071800000003 /* GoogleService-Info-debug.plist in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6071800000001 /* GoogleService-Info-debug.plist */; };
-		A1B2C3D4E5F6071800000004 /* GoogleService-Info-production.plist in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6071800000002 /* GoogleService-Info-production.plist */; };
 		491F27822DA55B72004926EE /* GymMaintenance in Frameworks */ = {isa = PBXBuildFile; productRef = 491F27812DA55B72004926EE /* GymMaintenance */; };
 		491F27832DA55B72004926EE /* GymMaintenance in Embed Frameworks */ = {isa = PBXBuildFile; productRef = 491F27812DA55B72004926EE /* GymMaintenance */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		496BDBEE2B8A7E9C00C09264 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 496BDBED2B8A7E9C00C09264 /* Localizable.xcstrings */; };
 		499CD43B2AC5B799001AE8D8 /* Main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49F90C2B2A52156200F06D93 /* Main.swift */; };
 		499CD4402AC5B799001AE8D8 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 49F90C2F2A52156300F06D93 /* Assets.xcassets */; };
+		A1B2C3D4E5F6071800000003 /* GoogleService-Info-debug.plist in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6071800000001 /* GoogleService-Info-debug.plist */; };
+		A1B2C3D4E5F6071800000004 /* GoogleService-Info-production.plist in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6071800000002 /* GoogleService-Info-production.plist */; };
 		B1B2C3D4E5F607220004 /* GymMaintenanceUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1B2C3D4E5F607220001 /* GymMaintenanceUITests.swift */; };
 /* End PBXBuildFile section */
 
@@ -42,8 +42,6 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		A1B2C3D4E5F6071800000001 /* GoogleService-Info-debug.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleService-Info-debug.plist"; sourceTree = "<group>"; };
-		A1B2C3D4E5F6071800000002 /* GoogleService-Info-production.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleService-Info-production.plist"; sourceTree = "<group>"; };
 		4900101C2BACEA710000DE33 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		493609562A6B7EAE00C401E2 /* GymMaintenance */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = GymMaintenance; path = ..; sourceTree = "<group>"; };
 		496BDBEB2B89A47800C09264 /* GymMaintenance.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GymMaintenance.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -56,6 +54,8 @@
 		49F90C2B2A52156200F06D93 /* Main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Main.swift; path = Sources/Main.swift; sourceTree = SOURCE_ROOT; };
 		49F90C2F2A52156300F06D93 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		49F90C312A52156300F06D93 /* Entitlements.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Entitlements.plist; sourceTree = "<group>"; };
+		A1B2C3D4E5F6071800000001 /* GoogleService-Info-debug.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleService-Info-debug.plist"; sourceTree = "<group>"; };
+		A1B2C3D4E5F6071800000002 /* GoogleService-Info-production.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleService-Info-production.plist"; sourceTree = "<group>"; };
 		B1B2C3D4E5F607220001 /* GymMaintenanceUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GymMaintenanceUITests.swift; sourceTree = "<group>"; };
 		B1B2C3D4E5F607220002 /* GymMaintenanceUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GymMaintenanceUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -79,14 +79,6 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		B1B2C3D4E5F607220003 /* GymMaintenanceUITests */ = {
-			isa = PBXGroup;
-			children = (
-				B1B2C3D4E5F607220001 /* GymMaintenanceUITests.swift */,
-			);
-			path = GymMaintenanceUITests;
-			sourceTree = "<group>";
-		};
 		496BDBEC2B89A47800C09264 /* Products */ = {
 			isa = PBXGroup;
 			children = (
@@ -133,6 +125,14 @@
 			name = App;
 			sourceTree = "<group>";
 		};
+		B1B2C3D4E5F607220003 /* GymMaintenanceUITests */ = {
+			isa = PBXGroup;
+			children = (
+				B1B2C3D4E5F607220001 /* GymMaintenanceUITests.swift */,
+			);
+			path = GymMaintenanceUITests;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -177,14 +177,6 @@
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
 /* End PBXNativeTarget section */
-
-/* Begin PBXTargetDependency section */
-		B1B2C3D4E5F607220009 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = 499CD4382AC5B799001AE8D8 /* GymMaintenance App */;
-			targetProxy = B1B2C3D4E5F607220008 /* PBXContainerItemProxy */;
-		};
-/* End PBXTargetDependency section */
 
 /* Begin PBXProject section */
 		49F90C202A52156200F06D93 /* Project object */ = {
@@ -254,6 +246,7 @@
 		};
 		7A0000FF2F00000100A00001 /* Upload Crashlytics dSYMs */ = {
 			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
 			files = (
 			);
@@ -292,6 +285,14 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		B1B2C3D4E5F607220009 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 499CD4382AC5B799001AE8D8 /* GymMaintenance App */;
+			targetProxy = B1B2C3D4E5F607220008 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		499CD4422AC5B799001AE8D8 /* Debug */ = {

@@ -59,12 +59,17 @@ public struct PendingCycle: Identifiable, Hashable, Sendable {
     public var months: Int
     public var charged: Int
     public var paid: Int
+    /// Plan in force for this cycle and how often it bills, shown as a subtitle when recording a payment.
+    public var planName: String?
+    public var billingCycle: BillingCycle?
 
-    public init(startMonth: String, months: Int, charged: Int, paid: Int) {
+    public init(startMonth: String, months: Int, charged: Int, paid: Int, planName: String? = nil, billingCycle: BillingCycle? = nil) {
         self.startMonth = startMonth
         self.months = months
         self.charged = charged
         self.paid = paid
+        self.planName = planName
+        self.billingCycle = billingCycle
     }
 
     public var id: String { startMonth }
@@ -387,7 +392,12 @@ public enum DuesCalculator {
     public static func pending(member: Member, history: [MemberPlanHistory], discounts: [MemberDiscount] = [], adjustments: [MemberBillAdjustment] = [], payments: [Payment], now: Double) -> [PendingCycle] {
         settle(member: member, history: history, discounts: discounts, adjustments: adjustments, payments: payments, now: now)
             .filter { $0.paid < $0.cycle.amount }
-            .map { PendingCycle(startMonth: monthKey($0.cycle.start), months: $0.cycle.months, charged: $0.cycle.amount, paid: $0.paid) }
+            .map { item in
+                let key = monthKey(item.cycle.start)
+                return PendingCycle(startMonth: key, months: item.cycle.months, charged: item.cycle.amount, paid: item.paid,
+                                    planName: MemberPlanHistory.entry(for: key, in: history)?.title,
+                                    billingCycle: terms(for: key, member: member, history: history).0)
+            }
     }
 
     /// The 12 months of `year`, each with whether it is paid. Payments are applied to the oldest charge first, so an
