@@ -40,20 +40,20 @@ With several months pending, the member page shows one **Plan timeline** instead
 - A cycle can have no plan on purpose (member dropped out, returns later). This is "Paused", different from "Not set", which needs attention.
 - Paused is a history entry marked "no plan"; it charges 0 and adds nothing to dues or reminders. Paid cycles can't be paused.
 - Resuming needs an explicit plan pick; nothing defaults to the last plan. The first cycle after a pause starts in the month chosen.
-- One "Set plan for unpaid months" sheet replaces all unpaid cycles from a chosen start, with a preview; paid cycles are untouched. Per-card "Change plan" stays for mixed cases.
+- The plan sheet (Change plan / Resume) has a "From" cycle picker and an "All unpaid cycles" option that replaces the plan on every later unpaid cycle; paid cycles are untouched. There is no separate "Set plan for unpaid months" button (removed 2026-12-22 as redundant).
 - Edit member changes details only; plan changes live on the timeline.
 
 ## Timeline cards are plan runs (decided 2026-12-22)
 - One card per run of consecutive cycles on the same plan (or the same pause): Monthly (Jul), Quarterly (Aug to the next cycle), and a later Monthly again if one is added. The card header has the plan and the date range, with no summary total: each cycle line carries its own price.
 - Each cycle is a line inside the card with its first and last day (not just months, since cycles run from the joining day), price after offers (gross struck through) and paid status. The upcoming cycle is not shown when it just repeats the plan before it; it gets its own card only when its plan changes or a pause starts. It stays available in the plan sheet's From picker and the offer form.
 - Offers and payments do not split a card. Each cycle line shows its offers as tags (tap for Edit/Remove) and a "+ Offer" for unpaid cycles; the line shows the discounted price. A new offer from a line covers just that cycle until extended; a tag shows its range and editing it changes every cycle it covers.
-- Buttons act from the first cycle that has no payment; the plan sheet's "From" picker chooses another. Cycles with a payment stay locked.
+- The heading's Change plan / Pause act from the current plan's first unpaid cycle; the plan sheet's "From" picker chooses another. Cycles with a payment stay locked.
 
 ## Member screen style (locked 2026-12-22)
 Approved by the owner. Change it only when they ask.
 - **Header card:** small avatar at the left with name, phone, Active and plan badges; a divider; Cardio / Strength / Personal as three columns; "Total per cycle" row with billing cycle and joining date, total in bold.
 - **Plan card:** plan name left, billing-cycle badge top right on the same line. No group total, no date range or "N cycles billed" in the header.
-- **Cycle panel** (one per cycle, inside the card): dates and final price in bold (gross struck through below when discounted); status badge (Paid green, Unpaid/Partly paid amber, Next cycle/Paused grey); offer tags and a plain "+ Offer" text button inside the panel.
-- **Card footer:** Change plan and Pause chips on one row. Paid cycles show no "+ Offer".
+- **Cycle panel** (one per cycle, inside the card): top row has the first and last day at the left and the final price in bold at the right (gross struck through beside it when discounted); bottom row has the discount tags and a plain "+ Discount" text button at the left and the status badge at the right (Paid green, Unpaid/Partly paid amber, Next cycle/Paused grey). Users see "Discount", never "Offer".
+- **Actions:** Change plan and Pause (Resume when paused) sit once, at the right edge of the "Plan timeline" heading, acting from the current plan's first unpaid cycle; cards have no footer buttons. Paid cycles show no "+ Offer".
 - No "changed by" text on cards.
 - **Order:** newest first. The current plan's card is on top and earlier plans follow; inside a card the latest cycle is first. Buttons still act from the earliest unpaid cycle.

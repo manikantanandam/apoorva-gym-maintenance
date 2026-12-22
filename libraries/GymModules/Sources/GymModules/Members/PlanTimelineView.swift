@@ -10,8 +10,6 @@ struct PlanTimelineSection: View {
     let formatted: (Int) -> String
     let errorMessage: String?
     let onSetPlan: (PlanTimelineRow) -> Void
-    /// Opens the plan sheet on the first unpaid cycle, set to replace every unpaid cycle from there.
-    let onSetUnpaid: (PlanTimelineRow) -> Void
     let onPause: (PlanTimelineRow) -> Void
     let onAddOffer: (PlanTimelineRow) -> Void
     let onEditOffer: (MemberDiscount) -> Void
@@ -23,9 +21,10 @@ struct PlanTimelineSection: View {
     var body: some View {
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: ManiSpacing.sm) {
-                GymHeading("Plan timeline")
-                if let first = rows.first(where: { !$0.isLocked }) {
-                    ManiChip("Set plan for unpaid months") { onSetUnpaid(first) }
+                HStack {
+                    GymHeading("Plan timeline")
+                    Spacer()
+                    currentPlanActions
                 }
                 ForEach(Array(PlanTimelineGroup.displayed(rows).reversed())) { group in
                     ManiCard { card(group) }
@@ -34,13 +33,29 @@ struct PlanTimelineSection: View {
                     Text(errorMessage).font(.footnote).foregroundStyle(theme.base.error)
                 }
             }
-            .confirmationDialog(chosenOffer.map { $0.label(currency: currency) + " · " + Self.range($0) } ?? "Offer",
+            .confirmationDialog(chosenOffer.map { $0.label(currency: currency) + " · " + Self.range($0) } ?? "Discount",
                                 isPresented: Binding(get: { chosenOffer != nil }, set: { if !$0 { chosenOffer = nil } }), titleVisibility: .visible) {
                 if let offer = chosenOffer {
                     // A change that would touch a paid cycle is refused by the repository, with a message.
                     Button("Edit") { onEditOffer(offer) }
                     Button("Remove", role: .destructive) { onRemoveOffer(offer) }
                     Button("Cancel", role: .cancel) {}
+                }
+            }
+        }
+    }
+
+    /// Change plan / Pause (or Resume) for the current plan, at the right of the heading. They start from the current
+    /// plan's first unpaid cycle; the plan sheet's From picker reaches any earlier unpaid cycle.
+    @ViewBuilder
+    private var currentPlanActions: some View {
+        let current = PlanTimelineGroup.displayed(rows).last
+        if let open = current?.firstOpen ?? rows.last(where: { !$0.isLocked }) {
+            let paused = current?.first.isPaused ?? false
+            HStack(spacing: ManiSpacing.sm) {
+                ManiChip(paused ? "Resume" : "Change plan") { onSetPlan(open) }
+                if !paused {
+                    ManiChip("Pause") { onPause(open) }
                 }
             }
         }
@@ -70,45 +85,34 @@ struct PlanTimelineSection: View {
             if let note = row.note {
                 Text(note).font(.footnote).foregroundStyle(theme.base.textSecondary)
             }
-            if let open = group.firstOpen {
-                if group.rows.contains(where: { $0.isLocked }) {
-                    Text("Cycles with a payment are locked. Changes start from \(Self.dayText(open.startDate)).")
-                        .font(.caption).foregroundStyle(theme.base.textSecondary)
-                }
-                HStack(spacing: ManiSpacing.sm) {
-                    ManiChip(row.isPaused ? "Resume" : (row.hasPlan ? "Change plan" : "Set plan")) { onSetPlan(open) }
-                    if !row.isPaused {
-                        ManiChip("Pause") { onPause(open) }
-                    }
-                }
-            } else {
-                Text("Locked: every cycle here has a payment, so its plan and offers can't change.")
+            if group.isLocked {
+                Text("Locked: every cycle here has a payment, so its plan and discounts can't change.")
                     .font(.caption).foregroundStyle(theme.base.textSecondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// One cycle inside a card, on its own panel: dates, price after offers, status, then its offers.
+    /// One cycle inside a card, on its own panel. Top row: dates left, final price right. Bottom row: discounts left,
+    /// status badge right.
     private func cycleLine(_ line: PlanTimelineRow) -> some View {
         VStack(alignment: .leading, spacing: ManiSpacing.sm) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(Self.dateRange(line)).font(.subheadline.weight(.semibold)).foregroundStyle(theme.base.text)
-                    ManiStatusBadge(statusText(line), kind: statusKind(line))
-                }
+            HStack(alignment: .firstTextBaseline) {
+                Text(Self.dateRange(line)).font(.subheadline.weight(.semibold)).foregroundStyle(theme.base.text)
                 Spacer()
                 if !line.isPaused {
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(formatted(line.charged)).font(.headline).foregroundStyle(theme.base.text)
-                        if line.discount > 0 {
-                            Text(formatted(line.gross)).font(.caption).strikethrough().foregroundStyle(theme.base.textSecondary)
-                        }
+                    if line.discount > 0 {
+                        Text(formatted(line.gross)).font(.caption).strikethrough().foregroundStyle(theme.base.textSecondary)
                     }
+                    Text(formatted(line.charged)).font(.headline).foregroundStyle(theme.base.text)
                 }
             }
-            if !line.isPaused {
-                offerTags(line)
+            HStack(alignment: .center) {
+                if !line.isPaused {
+                    discountTags(line)
+                }
+                Spacer()
+                ManiStatusBadge(statusText(line), kind: statusKind(line))
             }
         }
         .padding(ManiSpacing.md)
@@ -122,10 +126,10 @@ struct PlanTimelineSection: View {
         return row.status == .paid ? .success : .warning
     }
 
-    /// The offers on this cycle as tags (tap to edit or remove), and a "+ Offer" that starts a new one on just this cycle.
+    /// The discounts on this cycle as tags (tap to edit or remove), and a "+ Discount" that starts a new one on just this cycle.
     /// Offers can run over several cycles, so the tag shows its range; changing it changes every cycle it covers.
     @ViewBuilder
-    private func offerTags(_ line: PlanTimelineRow) -> some View {
+    private func discountTags(_ line: PlanTimelineRow) -> some View {
         if !line.offers.isEmpty || !line.isLocked {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: ManiSpacing.sm) {
@@ -133,7 +137,7 @@ struct PlanTimelineSection: View {
                         ManiChip(offer.label(currency: currency) + " · " + Self.range(offer)) { chosenOffer = offer }
                     }
                     if !line.isLocked {
-                        Button("+ Offer") { onAddOffer(line) }
+                        Button("+ Discount") { onAddOffer(line) }
                             .font(.footnote.weight(.semibold))
                     }
                 }
@@ -279,7 +283,7 @@ struct SetPlanSheet: View {
         let from = PlanTimelineSection.monthText(fromMonth)
         let what = isPause ? "Paused" : (chosenPlan.map { "\($0.name) · \($0.billingCycle.title)" } ?? "The plan")
         let scope = allUnpaid ? "on every unpaid cycle from \(from)" : "from \(from) until the next plan change"
-        return "\(what) \(scope). Cycles with a payment are never changed. Offers stay as they are."
+        return "\(what) \(scope). Cycles with a payment are never changed. Discounts stay as they are."
     }
 
     private func save() async {

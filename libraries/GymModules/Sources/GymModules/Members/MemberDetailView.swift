@@ -38,7 +38,6 @@ struct MemberDetailView: View {
                             rows: timeline, currency: viewModel.currency, formatted: viewModel.formatted,
                             errorMessage: viewModel.payments.errorMessage,
                             onSetPlan: { setPlanRequest = SetPlanRequest(row: $0, allUnpaid: false) },
-                            onSetUnpaid: { row in setPlanRequest = SetPlanRequest(row: row, allUnpaid: true) },
                             onPause: { setPlanRequest = SetPlanRequest(row: $0, allUnpaid: false, pause: true) },
                             onAddOffer: { discountSheet = DiscountSheet(discount: nil, startMonth: $0.startMonth) },
                             onEditOffer: { discountSheet = DiscountSheet(discount: $0) },

@@ -21,7 +21,7 @@ Last updated 2026-12-22. The project rule is that builds only run when asked, so
 | T-11 | Plan timeline on the member page: per-cycle plan, offer, charge and status; set a plan or add an offer per row | Unverified | [members-plans-billing](decisions/members-plans-billing.md) |
 | T-15 | Timeline card per run of continuous cycles on the same plan, each cycle a line with dates, price and status; a different plan or pause splits the card | Unverified | [members-plans-billing](decisions/members-plans-billing.md) |
 | T-16 (style locked) | Offers live on the cycle line: a tag per offer (tap: Edit/Remove) and "+ Offer" that starts on just that cycle | Unverified | [members-plans-billing](decisions/members-plans-billing.md) |
-| T-12 | "Set plan for unpaid months": one sheet picks a plan and a first unpaid cycle, previews the resulting cards, replaces all unpaid cycles from there | Unverified | [members-plans-billing](decisions/members-plans-billing.md) |
+| T-12 | Plan sheet: pick a plan or pause, a "From" cycle, and "Until next change" or "All unpaid cycles" (replaces every later unpaid cycle) | Unverified | [members-plans-billing](decisions/members-plans-billing.md) |
 | T-13 | Paused cycles: a deliberate "no plan" history entry, charges 0, resume needs an explicit plan pick; "Pause" on each card | Unverified | [members-plans-billing](decisions/members-plans-billing.md) |
 | T-14 | Remove plan changes from Edit member (details only); relabel top card "Current plan (from <cycle>)" | Unverified | [members-plans-billing](decisions/members-plans-billing.md) |
 | T-9 | Firestore rules for the synced collections, deployed to debug and prod | Done | [sync](decisions/sync.md) |
