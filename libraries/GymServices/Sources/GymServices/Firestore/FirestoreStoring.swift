@@ -20,6 +20,8 @@ public struct StoreDocument: @unchecked Sendable {
 public protocol FirestoreStoring: Sendable {
     /// Returns `nil` when the document does not exist.
     func getDocument(path: String) async throws -> StoreDocument?
+    /// Documents in the collection at `path`. With `updatedAfter`, only those whose `serverUpdatedAt` is later.
+    func getDocuments(path: String, updatedAfter: Date?) async throws -> [StoreDocument]
     /// Not async on purpose: Firestore queues the write offline and only acknowledges it once online.
     func setData(_ data: [String: Any], path: String, merge: Bool) throws
 }
@@ -45,16 +47,37 @@ public final class FirebaseFirestoreStore: FirestoreStoring, @unchecked Sendable
         return StoreDocument(id: snapshot.documentID, data: snapshot.data() ?? [:])
     }
 
+    public func getDocuments(path: String, updatedAfter: Date?) async throws -> [StoreDocument] {
+        var query: Query = try database().collection(path)
+        if let updatedAfter { query = query.whereField("serverUpdatedAt", isGreaterThan: Timestamp(date: updatedAfter)) }
+        let snapshot = try await query.getDocuments()
+        return snapshot.documents.map { StoreDocument(id: $0.documentID, data: $0.data() ?? [:]) }
+    }
+
     public func setData(_ data: [String: Any], path: String, merge: Bool) throws {
         #if os(Android)
         // skip-firebase's setData is async; fire it from a task to keep the protocol's offline-queued contract.
-        let write = UncheckedSendable(value: (try database().document(path), data))
+        let write = UncheckedSendable(value: (try database().document(path), Self.resolvingSentinels(data)))
         Task {
             do { try await write.value.0.setData(write.value.1, merge: merge) } catch { logger.error("setData failed: \(error)") }
         }
         #else
-        try database().document(path).setData(data, merge: merge)
+        try database().document(path).setData(Self.resolvingSentinels(data), merge: merge)
         #endif
+    }
+}
+
+public enum StoreSentinel {
+    /// Replaced by the server's commit time. Sync cursors use it because client clocks drift.
+    public static let serverTimestamp = "__gym_server_timestamp__"
+}
+
+extension FirebaseFirestoreStore {
+    static func resolvingSentinels(_ data: [String: Any]) -> [String: Any] {
+        data.mapValues { value in
+            if let string = value as? String, string == StoreSentinel.serverTimestamp { return FieldValue.serverTimestamp() }
+            return value
+        }
     }
 }
 

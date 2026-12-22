@@ -15,9 +15,12 @@ public protocol PaymentStorageProtocol: Sendable {
 
 public final actor PaymentLocalStorage: PaymentStorageProtocol {
     private let database: GymDatabase
+    /// Called after every local write, so the change can be mirrored to Firestore. Not called for remote changes.
+    private let onSave: (@Sendable (Payment) -> Void)?
 
-    public init(database: GymDatabase) {
+    public init(database: GymDatabase, onSave: (@Sendable (Payment) -> Void)? = nil) {
         self.database = database
+        self.onSave = onSave
     }
 
     public func getPayments(gymId: String) async throws -> [Payment] {
@@ -44,6 +47,7 @@ public final actor PaymentLocalStorage: PaymentStorageProtocol {
         _ = try await database.withContext { context in
             try context.save(payment)
         }
+        onSave?(payment)
     }
 
     public func markAsDeleted(id: String) async throws {

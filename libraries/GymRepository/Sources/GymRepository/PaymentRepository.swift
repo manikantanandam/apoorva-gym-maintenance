@@ -106,7 +106,7 @@ public protocol PaymentRepositoryProtocol: Sendable {
     func dueRows() async throws -> [MemberDueRow]
 }
 
-/// Offline-first: reads and writes go to local SQLite. Firestore sync will be layered on later.
+/// Offline-first: reads and writes go to local SQLite. Firestore sync happens in the storage layer (`SyncEngine`).
 public final class PaymentRepository: PaymentRepositoryProtocol {
     private let storage: any PaymentStorageProtocol
     private let memberStorage: any MemberStorageProtocol

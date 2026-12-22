@@ -13,9 +13,12 @@ public protocol MemberStorageProtocol: Sendable {
 
 public final actor MemberLocalStorage: MemberStorageProtocol {
     private let database: GymDatabase
+    /// Called after every local write, so the change can be mirrored to Firestore. Not called for remote changes.
+    private let onSave: (@Sendable (Member) -> Void)?
 
-    public init(database: GymDatabase) {
+    public init(database: GymDatabase, onSave: (@Sendable (Member) -> Void)? = nil) {
         self.database = database
+        self.onSave = onSave
     }
 
     public func getMembers(gymId: String) async throws -> [Member] {
@@ -37,6 +40,7 @@ public final actor MemberLocalStorage: MemberStorageProtocol {
         _ = try await database.withContext { context in
             try context.save(member)
         }
+        onSave?(member)
     }
 
     public func markAsDeleted(id: String) async throws {

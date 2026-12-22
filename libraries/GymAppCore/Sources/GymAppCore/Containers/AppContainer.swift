@@ -34,7 +34,50 @@ public final class AppContainer {
     /// The user's accent, Clean or Bold, and light or dark choice.
     public lazy var themeStore = ThemeStore()
 
-    private lazy var memberSync: any MemberSyncing = FirebaseBootstrap.isConfigured ? MemberSyncService() : NoOpMemberSync()
+    /// nil when Firebase isn't configured (and in UI tests): local-only, nothing syncs.
+    private lazy var firestoreStore: (any FirestoreStoring)? = FirebaseBootstrap.isConfigured && !Self.isUITesting ? FirebaseFirestoreStore() : nil
+    private lazy var cursorStorage = SyncCursorStorage(database: database)
+
+    private lazy var memberRemote = RecordSync<Member>(store: firestoreStore)
+    private lazy var planRemote = RecordSync<MembershipPlan>(store: firestoreStore)
+    private lazy var historyRemote = RecordSync<MemberPlanHistory>(store: firestoreStore)
+    private lazy var paymentRemote = RecordSync<Payment>(store: firestoreStore)
+    private lazy var discountRemote = RecordSync<MemberDiscount>(store: firestoreStore)
+    private lazy var adjustmentRemote = RecordSync<MemberBillAdjustment>(store: firestoreStore)
+
+    // One instance of each storage, so every local write goes through the hook that pushes it to Firestore.
+    private lazy var memberStorage = MemberLocalStorage(database: database, onSave: { [remote = memberRemote] in remote.push($0) })
+    private lazy var planStorage = MembershipPlanLocalStorage(database: database, onSave: { [remote = planRemote] in remote.push($0) })
+    private lazy var historyStorage = MemberPlanHistoryLocalStorage(database: database, onSave: { [remote = historyRemote] in remote.push($0) })
+    private lazy var paymentStorage = PaymentLocalStorage(database: database, onSave: { [remote = paymentRemote] in remote.push($0) })
+    private lazy var discountStorage = MemberDiscountLocalStorage(database: database, onSave: { [remote = discountRemote] in remote.push($0) })
+    private lazy var adjustmentStorage = MemberBillAdjustmentLocalStorage(database: database, onSave: { [remote = adjustmentRemote] in remote.push($0) })
+
+    /// Keeps the local database equal to Firestore for one gym. Members first, since everything else refers to them.
+    private func makeSyncEngine(gymId: String) -> SyncEngine {
+        let database = database
+        let cursors = cursorStorage
+        return SyncEngine(collections: [
+            RecordSyncer(remote: memberRemote, cursors: cursors, gymId: gymId,
+                         localRecords: { try await database.allRecords(Member.self, gymId: gymId) },
+                         applyRemote: { try await database.applyRemote($0) }),
+            RecordSyncer(remote: planRemote, cursors: cursors, gymId: gymId,
+                         localRecords: { try await database.allRecords(MembershipPlan.self, gymId: gymId) },
+                         applyRemote: { try await database.applyRemote($0) }),
+            RecordSyncer(remote: historyRemote, cursors: cursors, gymId: gymId,
+                         localRecords: { try await database.allRecords(MemberPlanHistory.self, gymId: gymId) },
+                         applyRemote: { try await database.applyRemote($0) }),
+            RecordSyncer(remote: paymentRemote, cursors: cursors, gymId: gymId,
+                         localRecords: { try await database.allRecords(Payment.self, gymId: gymId) },
+                         applyRemote: { try await database.applyRemote($0) }),
+            RecordSyncer(remote: discountRemote, cursors: cursors, gymId: gymId,
+                         localRecords: { try await database.allRecords(MemberDiscount.self, gymId: gymId) },
+                         applyRemote: { try await database.applyRemote($0) }),
+            RecordSyncer(remote: adjustmentRemote, cursors: cursors, gymId: gymId,
+                         localRecords: { try await database.allRecords(MemberBillAdjustment.self, gymId: gymId) },
+                         applyRemote: { try await database.applyRemote($0) })
+        ])
+    }
 
     private var membersViewModels: [String: MembersViewModel] = [:]
 
@@ -45,23 +88,21 @@ public final class AppContainer {
             existing.gymName = gymName
             return existing
         }
-        let planStorage = MembershipPlanLocalStorage(database: database)
         let repository = MemberRepository(
-            storage: MemberLocalStorage(database: database),
+            storage: memberStorage,
             planStorage: planStorage,
-            historyStorage: MemberPlanHistoryLocalStorage(database: database),
+            historyStorage: historyStorage,
             gymId: gymId,
-            sync: memberSync,
-            paymentStorage: PaymentLocalStorage(database: database),
-            discountStorage: MemberDiscountLocalStorage(database: database),
-            adjustmentStorage: MemberBillAdjustmentLocalStorage(database: database)
+            paymentStorage: paymentStorage,
+            discountStorage: discountStorage,
+            adjustmentStorage: adjustmentStorage
         )
         let paymentRepository = PaymentRepository(
-            storage: PaymentLocalStorage(database: database),
-            memberStorage: MemberLocalStorage(database: database),
-            historyStorage: MemberPlanHistoryLocalStorage(database: database),
-            discountStorage: MemberDiscountLocalStorage(database: database),
-            adjustmentStorage: MemberBillAdjustmentLocalStorage(database: database),
+            storage: paymentStorage,
+            memberStorage: memberStorage,
+            historyStorage: historyStorage,
+            discountStorage: discountStorage,
+            adjustmentStorage: adjustmentStorage,
             gymId: gymId
         )
         let paymentsViewModel = PaymentsViewModel(repository: paymentRepository)
@@ -70,20 +111,32 @@ public final class AppContainer {
         let viewModel = MembersViewModel(repository: repository, plans: plansViewModel, payments: paymentsViewModel, reports: reportsViewModel)
         viewModel.currency = currency
         viewModel.gymName = gymName
+        let engine = makeSyncEngine(gymId: gymId)
+        viewModel.syncFromRemote = { force in await engine.syncAll(force: force) }
         membersViewModels[gymId] = viewModel
         return viewModel
     }
 
-    /// Real Firebase Auth once a Firebase config file is bundled; otherwise an in-memory stand-in.
+    /// Real Firebase Auth once a Firebase config file is bundled. Only debug builds may fall back to an in-memory
+    /// stand-in; a release build without Firebase stops here rather than run on fake accounts and local-only data.
+    private lazy var usesFirebase: Bool = {
+        if FirebaseBootstrap.isConfigured { return true }
+        #if !DEBUG
+        fatalError("Firebase is not configured in a release build. Check the bundled GoogleService-Info / google-services.json.")
+        #else
+        return false
+        #endif
+    }()
+
     public lazy var authService: any AuthServicing = {
-        if FirebaseBootstrap.isConfigured { return AuthService() }
+        if usesFirebase { return AuthService() }
         logger.warning("Firebase is not configured; using FakeAuthService (\(FakeAuthService.validEmail) / \(FakeAuthService.validPassword))")
         return FakeAuthService()
     }()
 
-    public lazy var userService: any UserServiceProtocol = FirebaseBootstrap.isConfigured ? UserService() : NoOpUserService()
+    public lazy var userService: any UserServiceProtocol = usesFirebase ? UserService() : NoOpUserService()
 
-    public lazy var gymService: any GymServiceProtocol = FirebaseBootstrap.isConfigured ? GymService() : LocalGymService()
+    public lazy var gymService: any GymServiceProtocol = usesFirebase ? GymService() : LocalGymService()
 
     public lazy var gymSetupViewModel = GymSetupViewModel(gymService: gymService)
     public lazy var sessionViewModel = SessionViewModel(authService: authService)

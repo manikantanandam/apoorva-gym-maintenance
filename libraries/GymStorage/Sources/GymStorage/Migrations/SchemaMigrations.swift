@@ -95,9 +95,13 @@ enum SchemaMigrations {
                     try context.exec(sql: "ALTER TABLE \"\(table)\" ADD COLUMN \(column) TEXT")
                 }
             }
+        },
+        // v14: where each collection's Firestore pull stopped.
+        { context in
+            try context.createTableIfNotExists(SyncState.self)
         }
     ] }
 
     /// Every table this app owns, for "clear local data".
-    static let tables: [SQLTable] = [Member.table, MembershipPlan.table, MemberPlanHistory.table, Payment.table, MemberDiscount.table, MemberBillAdjustment.table]
+    static let tables: [SQLTable] = [Member.table, MembershipPlan.table, MemberPlanHistory.table, Payment.table, MemberDiscount.table, MemberBillAdjustment.table, SyncState.table]
 }

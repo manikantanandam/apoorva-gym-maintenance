@@ -33,7 +33,7 @@ public protocol MembershipPlanRepositoryProtocol: Sendable {
     func deletePlan(id: String) async throws
 }
 
-/// Offline-first: reads and writes go to local SQLite. Firestore sync will be layered on later.
+/// Offline-first: reads and writes go to local SQLite. Firestore sync happens in the storage layer (`SyncEngine`).
 public final class MembershipPlanRepository: MembershipPlanRepositoryProtocol {
     private let storage: any MembershipPlanStorageProtocol
     private let gymId: String

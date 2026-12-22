@@ -2,6 +2,18 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>app-1-313456382235-ios-3279ff445002ee131203be</string>
+                <string>app-1-544115950344-ios-821a75acf3db55691d62bd</string>
+                <string>com.googleusercontent.apps.313456382235-dnb0bll8qgp36bg42rgum8j5f8c1a62v</string>
+                <string>com.googleusercontent.apps.544115950344-brmrijhm6cehdvjs67tfevehptvkqbki</string>
+            </array>
+        </dict>
+    </array>
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
 </dict>

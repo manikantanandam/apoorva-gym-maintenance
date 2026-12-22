@@ -53,6 +53,16 @@ public final class LoginViewModel {
         }
     }
 
+    func signInWithGoogle() {
+        run {
+            let isNew = try await self.authService.signInWithGoogle()
+            if isNew {
+                let name = self.authService.currentAccount?.email?.components(separatedBy: "@").first ?? "Owner"
+                await self.createProfile(name: name)
+            }
+        }
+    }
+
     /// The account already exists at this point, so a failed profile write is logged, not shown. It's a merge write,
     /// so it can be repeated later.
     private func createProfile(name: String) async {

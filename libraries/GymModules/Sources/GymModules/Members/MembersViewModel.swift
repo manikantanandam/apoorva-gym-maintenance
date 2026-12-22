@@ -34,6 +34,10 @@ public final class MembersViewModel {
     /// Revenue and dues summaries for the Reports tab.
     public let reports: ReportsViewModel
 
+    /// Brings the local database up to date with Firestore and returns how many rows changed. Set by the app shell;
+    /// nil means this build doesn't sync.
+    public var syncFromRemote: (@Sendable (Bool) async -> Int)?
+
     private let repository: any MemberRepositoryProtocol
 
     public init(repository: any MemberRepositoryProtocol, plans: PlansViewModel, payments: PaymentsViewModel, reports: ReportsViewModel) {
@@ -86,6 +90,16 @@ public final class MembersViewModel {
             logger.error("Loading members failed: \(error.localizedDescription)")
             errorMessage = "Could not load members."
         }
+    }
+
+    /// Pulls what changed in Firestore (and uploads what's only local), then reloads every list if anything changed.
+    public func sync(force: Bool = false) async {
+        guard let syncFromRemote else { return }
+        guard await syncFromRemote(force) > 0 else { return }
+        await plans.load()
+        await load()
+        await payments.load()
+        await reports.load()
     }
 
     /// Returns true when the member was saved, so the caller can dismiss its form.

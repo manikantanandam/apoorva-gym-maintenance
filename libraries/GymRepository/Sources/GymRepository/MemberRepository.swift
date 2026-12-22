@@ -75,14 +75,13 @@ public extension MemberRepositoryProtocol {
     }
 }
 
-/// Offline-first: reads and writes go to local SQLite. Firestore sync will be layered on later.
+/// Offline-first: reads and writes go to local SQLite. Firestore sync happens in the storage layer (`SyncEngine`).
 public final class MemberRepository: MemberRepositoryProtocol {
     private let storage: any MemberStorageProtocol
     private let gymId: String
 
     private let planStorage: any MembershipPlanStorageProtocol
     private let historyStorage: any MemberPlanHistoryStorageProtocol
-    private let sync: any MemberSyncing
     /// Used only to refuse a plan change that would re-bill a paid cycle. Without them the check is skipped.
     private let paymentStorage: (any PaymentStorageProtocol)?
     private let discountStorage: (any MemberDiscountStorageProtocol)?
@@ -93,7 +92,6 @@ public final class MemberRepository: MemberRepositoryProtocol {
         planStorage: any MembershipPlanStorageProtocol,
         historyStorage: any MemberPlanHistoryStorageProtocol,
         gymId: String,
-        sync: any MemberSyncing = NoOpMemberSync(),
         paymentStorage: (any PaymentStorageProtocol)? = nil,
         discountStorage: (any MemberDiscountStorageProtocol)? = nil,
         adjustmentStorage: (any MemberBillAdjustmentStorageProtocol)? = nil
@@ -102,7 +100,6 @@ public final class MemberRepository: MemberRepositoryProtocol {
         self.planStorage = planStorage
         self.historyStorage = historyStorage
         self.gymId = gymId
-        self.sync = sync
         self.paymentStorage = paymentStorage
         self.discountStorage = discountStorage
         self.adjustmentStorage = adjustmentStorage
@@ -130,7 +127,6 @@ public final class MemberRepository: MemberRepositoryProtocol {
         )
         try await storage.saveMember(member)
         try await recordPlan(of: member)
-        sync.push(member)
         return member
     }
 
@@ -166,7 +162,6 @@ public final class MemberRepository: MemberRepositoryProtocol {
                 }
             }
         }
-        sync.push(member)
         return member
     }
 
@@ -175,7 +170,6 @@ public final class MemberRepository: MemberRepositoryProtocol {
         member.status = status
         member.updatedAt = Date().timeIntervalSince1970
         try await storage.saveMember(member)
-        sync.push(member)
     }
 
     /// A new history entry for a plan change. Each change is its own entry, so earlier ones stay as the audit trail.
@@ -282,6 +276,5 @@ public final class MemberRepository: MemberRepositoryProtocol {
 
     public func deleteMember(id: String) async throws {
         try await storage.markAsDeleted(id: id)
-        if let deleted = try await storage.getMember(id: id) { sync.push(deleted) }
     }
 }
