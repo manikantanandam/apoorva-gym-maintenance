@@ -16,6 +16,7 @@ struct PlansView: View {
                 Button("Close", action: onClose)
             }, trailing: {
                 Button { showingAdd = true } label: { Image(systemName: "plus") }
+                    .accessibilityIdentifier("plans.add")
             })
             ScrollView {
                 if viewModel.plans.isEmpty {

@@ -11,7 +11,11 @@ private let logger = AppLogger(category: .storage)
 /// Composition root. Dependencies are built lazily and passed down; there are no singletons.
 @MainActor
 public final class AppContainer {
+    /// UI tests launch with `-uiTesting`: no Firebase, fake auth, and a throwaway in-memory database.
+    public static let isUITesting = ProcessInfo.processInfo.arguments.contains("-uiTesting")
+
     public lazy var database: GymDatabase = {
+        if Self.isUITesting, let memory = try? GymDatabase(filepath: ":memory:") { return memory }
         let directory = NSSearchPathForDirectoriesInDomains(.documentDirectory, .userDomainMask, true).first ?? NSTemporaryDirectory()
         do {
             try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
@@ -96,6 +100,6 @@ public final class AppContainer {
     }
 
     public init() {
-        FirebaseBootstrap.configureIfAvailable()
+        if !Self.isUITesting { FirebaseBootstrap.configureIfAvailable() }
     }
 }

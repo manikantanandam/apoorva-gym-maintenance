@@ -89,7 +89,9 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
+            // No ".debug" suffix: google-services.json only registers
+            // com.gymmaintenance.app, so a suffixed debug package fails
+            // :app:processDebugGoogleServices in CI.
         }
         release {
             signingConfig = signingConfigs.findByName("release")
