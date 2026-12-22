@@ -38,8 +38,13 @@ struct MemberDetailView: View {
                             rows: timeline, currency: viewModel.currency, formatted: viewModel.formatted,
                             errorMessage: viewModel.payments.errorMessage,
                             onSetPlan: { setPlanRequest = SetPlanRequest(row: $0, allUnpaid: false) },
-                            onAddOffer: { discountSheet = DiscountSheet(discount: nil, startMonth: $0.startMonth) },
-                            onEditOffer: { discountSheet = DiscountSheet(discount: $0) },
+                            onAddOffer: { discountSheet = DiscountSheet(discount: nil, card: PlanDiscountCard(group: $0, isCurrent: $1)) },
+                            onEditOffer: { offer in
+                                let groups = PlanTimelineGroup.displayed(timeline)
+                                if let group = groups.first(where: { $0.offers.contains { $0.id == offer.id } }) {
+                                    discountSheet = DiscountSheet(discount: offer, card: PlanDiscountCard(group: group, isCurrent: group.id == groups.last?.id))
+                                }
+                            },
                             onRemoveOffer: { offer in
                                 Task {
                                     viewModel.payments.errorMessage = nil
@@ -67,7 +72,7 @@ struct MemberDetailView: View {
                     PaymentHistoryView(viewModel: viewModel.payments, member: member, onClose: { showingPaymentHistory = false })
                 }
                 .sheet(item: $discountSheet, onDismiss: { Task { await reloadDues() } }) { sheet in
-                    DiscountFormView(viewModel: viewModel.payments, member: member, planTitle: planTitle(member), editing: sheet.discount, initialStartMonth: sheet.startMonth,
+                    DiscountFormView(viewModel: viewModel.payments, member: member, card: sheet.card, editing: sheet.discount,
                                      onClose: { discountSheet = nil })
                 }
                 .sheet(item: $setPlanRequest, onDismiss: { Task { await reloadDues() } }) { request in
@@ -236,7 +241,7 @@ struct MemberDetailView: View {
 /// What the discount form is opened for. Carrying the discount in the item means the form is built with it, never with a stale value.
 struct DiscountSheet: Identifiable {
     let discount: MemberDiscount?
-    /// For a new discount opened from a timeline row: the cycle to start from.
-    var startMonth: String?
-    var id: String { discount?.id ?? "new \(startMonth ?? "")" }
+    /// The plan card the discount is for.
+    let card: PlanDiscountCard
+    var id: String { discount?.id ?? "new \(card.rows.first?.startMonth ?? "")" }
 }

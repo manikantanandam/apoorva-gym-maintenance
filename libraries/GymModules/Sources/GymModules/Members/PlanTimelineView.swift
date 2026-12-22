@@ -11,7 +11,8 @@ struct PlanTimelineSection: View {
     let formatted: (Int) -> String
     let errorMessage: String?
     let onSetPlan: (PlanTimelineRow) -> Void
-    let onAddOffer: (PlanTimelineRow) -> Void
+    /// Starts a discount on a plan card (and whether it is the plan running now).
+    let onAddOffer: (PlanTimelineGroup, Bool) -> Void
     let onEditOffer: (MemberDiscount) -> Void
     let onRemoveOffer: (MemberDiscount) -> Void
 
@@ -72,6 +73,7 @@ struct PlanTimelineSection: View {
                     ManiStatusBadge(row.billingCycle.title, kind: .neutral)
                 }
             }
+            discountRow(group)
             VStack(spacing: ManiSpacing.sm) {
                 if row.isPaused && group.rows.count > 1 {
                     pausedRunLine(group)
@@ -101,15 +103,12 @@ struct PlanTimelineSection: View {
                 Spacer()
                 if !line.isPaused {
                     if line.discount > 0 {
-                        Text(formatted(line.gross)).font(.caption).strikethrough().foregroundStyle(theme.base.textSecondary)
+                        Text(formatted(line.gross)).font(.caption).strikethrough(color: theme.base.error).foregroundStyle(theme.base.error)
                     }
                     Text(formatted(line.charged)).font(.headline).foregroundStyle(theme.base.text)
                 }
             }
             HStack(alignment: .center) {
-                if !line.isPaused {
-                    discountTags(line)
-                }
                 Spacer()
                 ManiStatusBadge(statusText(line), kind: statusKind(line))
             }
@@ -139,18 +138,20 @@ struct PlanTimelineSection: View {
         return row.status == .paid ? .success : .warning
     }
 
-    /// The discounts on this cycle as tags (tap to edit or remove), and a "+ Discount" that starts a new one on just this cycle.
-    /// Offers can run over several cycles, so the tag shows its range; changing it changes every cycle it covers.
+    /// The plan's discounts as tags (tap to edit or remove) and one "+ Discount" for the whole card. Discounts are set on
+    /// the plan, not on single cycles; one that was added per cycle earlier still shows here with its own range.
     @ViewBuilder
-    private func discountTags(_ line: PlanTimelineRow) -> some View {
-        if !line.offers.isEmpty || !line.isLocked {
+    private func discountRow(_ group: PlanTimelineGroup) -> some View {
+        let canAdd = group.first.hasPlan && !group.first.isPaused && group.firstOpen != nil && group.offers.isEmpty
+        if !group.offers.isEmpty || canAdd {
+            let isCurrent = group.id == PlanTimelineGroup.displayed(rows).last?.id
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: ManiSpacing.sm) {
-                    ForEach(line.offers) { offer in
+                    ForEach(group.offers) { offer in
                         ManiChip(offer.label(currency: currency) + " · " + Self.range(offer)) { chosenOffer = offer }
                     }
-                    if !line.isLocked {
-                        Button("+ Discount") { onAddOffer(line) }
+                    if canAdd {
+                        Button("+ Discount") { onAddOffer(group, isCurrent) }
                             .font(.footnote.weight(.semibold))
                     }
                 }
