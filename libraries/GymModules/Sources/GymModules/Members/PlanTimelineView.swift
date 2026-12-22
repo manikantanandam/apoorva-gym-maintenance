@@ -579,7 +579,7 @@ struct CustomPeriodSheet: View {
                 }
                 ManiButton("Use this period", isEnabled: isValid) { onDone(endEpoch, Int(amount) ?? 0) }
                 ManiChip("Cancel") { onCancel() }
-            }   
+            }
             .padding(ManiSpacing.lg)
         }
         .background(theme.base.background.ignoresSafeArea())
