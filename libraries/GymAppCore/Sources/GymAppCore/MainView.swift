@@ -60,8 +60,14 @@ struct SignedInView: View {
                 .tabItem { Label("Profile", systemImage: "person.crop.circle") }
         }
         .task(id: account.uid) { await setup.load(for: account) }
+        .task(id: "\(account.uid) \(syncTrigger(setup))") { container.identify(uid: account.uid, gymId: gymId(setup)) }
         // Once the gym is known, and again each time the app comes back to the foreground.
         .task(id: syncTrigger(setup)) { await syncNow(setup) }
+    }
+
+    private func gymId(_ setup: GymSetupViewModel) -> String? {
+        guard case .ready(let gymIds) = setup.state else { return nil }
+        return gymIds[0]
     }
 
     private func syncTrigger(_ setup: GymSetupViewModel) -> String {

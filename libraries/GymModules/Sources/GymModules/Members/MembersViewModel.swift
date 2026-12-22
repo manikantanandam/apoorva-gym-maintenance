@@ -3,6 +3,7 @@ import SkipFuse
 import Observation
 import GymModels
 import GymRepository
+import GymServices
 import ManiLogger
 
 private let logger = AppLogger(category: .ui)
@@ -39,6 +40,8 @@ public final class MembersViewModel {
     public var syncFromRemote: (@Sendable (Bool) async -> Int)?
 
     /// Lines like "members: <error>" for collections whose last sync failed. Set by the app shell.
+    /// Set by the app shell; silent until then.
+    public var analytics: AnalyticsServicing = NoOpAnalyticsService()
     public var syncFailures: (@Sendable () async -> [String])?
     public private(set) var isSyncing = false
     public private(set) var lastSyncedAt: Date?
@@ -117,6 +120,7 @@ public final class MembersViewModel {
     func addMember(_ details: NewMember) async -> Bool {
         do {
             try await repository.addMember(details)
+            analytics.log(.memberAdded)
             await load()
             return true
         } catch MemberError.nameRequired {

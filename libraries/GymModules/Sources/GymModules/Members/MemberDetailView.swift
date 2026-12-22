@@ -1,5 +1,6 @@
 import SwiftUI
 import GymModels
+import GymServices
 import ManiSwiftUIComponents
 
 /// One member: who they are, what they owe, their plan, and the actions that go with it.
@@ -116,10 +117,10 @@ struct MemberDetailView: View {
             HStack(spacing: ManiSpacing.sm) {
                 actionChip("Payment history") { showingPaymentHistory = true }
                 if !pending.isEmpty, let link = reminderLink(member, sms: false) {
-                    actionChip("WhatsApp reminder") { openURL(link) }
+                    actionChip("WhatsApp reminder") { viewModel.analytics.log(.reminderSent(channel: "whatsapp")); openURL(link) }
                 }
                 if !pending.isEmpty, let link = reminderLink(member, sms: true) {
-                    actionChip("SMS") { openURL(link) }
+                    actionChip("SMS") { viewModel.analytics.log(.reminderSent(channel: "sms")); openURL(link) }
                 }
             }
         }

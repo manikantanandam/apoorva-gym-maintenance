@@ -19,6 +19,8 @@ let package = Package(
             .product(name: "SkipFirebaseCore", package: "skip-firebase"),
             .product(name: "SkipFirebaseAuth", package: "skip-firebase"),
             .product(name: "SkipFirebaseFirestore", package: "skip-firebase"),
+            .product(name: "SkipFirebaseAnalytics", package: "skip-firebase"),
+            .product(name: "SkipFirebaseCrashlytics", package: "skip-firebase"),
             .product(name: "GoogleSignIn", package: "GoogleSignIn-iOS", condition: .when(platforms: [.iOS])),
         ]),
         .testTarget(name: "GymServicesTests", dependencies: ["GymServices"]),

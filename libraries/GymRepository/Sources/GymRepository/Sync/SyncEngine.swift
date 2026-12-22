@@ -87,9 +87,15 @@ public actor SyncEngine {
     private var statuses: [String: SyncStatus] = [:]
     /// Launch, foreground and pull-to-refresh can all ask at once; they share one pass.
     private var inFlight: Task<Int, Never>?
+    private let crashReporting: CrashReportingServicing
+    private let analytics: AnalyticsServicing
 
-    public init(collections: [any SyncableCollection]) {
+    public init(collections: [any SyncableCollection],
+                crashReporting: CrashReportingServicing = NoOpCrashReportingService(),
+                analytics: AnalyticsServicing = NoOpAnalyticsService()) {
         self.collections = collections
+        self.crashReporting = crashReporting
+        self.analytics = analytics
         for collection in collections { statuses[collection.key] = SyncStatus(key: collection.key) }
     }
 
@@ -124,7 +130,9 @@ public actor SyncEngine {
     }
 
     private func runAll(force: Bool) async -> Int {
+        let start = Date()
         var changed = 0
+        var failed = false
         for collection in collections {
             do {
                 changed += try await collection.sync(force: force)
@@ -133,7 +141,13 @@ public actor SyncEngine {
             } catch {
                 statuses[collection.key]?.lastError = error.localizedDescription
                 logger.error("Sync failed for \(collection.key): \(error.localizedDescription)")
+                crashReporting.recordNonFatal(error, context: "sync.\(collection.key)")
+                analytics.log(.syncFailed(collection: collection.key))
+                failed = true
             }
+        }
+        if !failed {
+            analytics.log(.syncCompleted(durationMs: Int(Date().timeIntervalSince(start) * 1000), changedCount: changed))
         }
         return changed
     }

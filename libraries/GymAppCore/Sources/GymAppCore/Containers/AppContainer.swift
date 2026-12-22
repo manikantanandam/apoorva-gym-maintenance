@@ -34,6 +34,15 @@ public final class AppContainer {
     /// The user's accent, Clean or Bold, and light or dark choice.
     public lazy var themeStore = ThemeStore()
 
+    /// Real Crashlytics and Analytics once Firebase is configured; silent stand-ins otherwise and in UI tests.
+    public lazy var crashReportingService: any CrashReportingServicing =
+        FirebaseBootstrap.isConfigured && !Self.isUITesting ? FirebaseCrashReportingService() : NoOpCrashReportingService()
+    public lazy var analyticsService: any AnalyticsServicing =
+        FirebaseBootstrap.isConfigured && !Self.isUITesting ? FirebaseAnalyticsService() : NoOpAnalyticsService()
+    #if !os(Android)
+    private var hangMonitor: AppHangMonitor?
+    #endif
+
     /// nil when Firebase isn't configured (and in UI tests): local-only, nothing syncs.
     private lazy var firestoreStore: (any FirestoreStoring)? = FirebaseBootstrap.isConfigured && !Self.isUITesting ? FirebaseFirestoreStore() : nil
     private lazy var cursorStorage = SyncCursorStorage(database: database)
@@ -76,7 +85,14 @@ public final class AppContainer {
             RecordSyncer(remote: adjustmentRemote, cursors: cursors, gymId: gymId,
                          localRecords: { try await database.allRecords(MemberBillAdjustment.self, gymId: gymId) },
                          applyRemote: { try await database.applyRemote($0) })
-        ])
+        ], crashReporting: crashReportingService, analytics: analyticsService)
+    }
+
+    /// Ties crash reports and analytics to the signed-in user and gym. Ids only: no names, emails or phone numbers.
+    public func identify(uid: String?, gymId: String?) {
+        crashReportingService.setUserId(uid)
+        crashReportingService.setGymId(gymId)
+        analyticsService.setUserId(uid)
     }
 
     private var membersViewModels: [String: MembersViewModel] = [:]
@@ -113,6 +129,8 @@ public final class AppContainer {
         viewModel.gymName = gymName
         let engine = makeSyncEngine(gymId: gymId)
         viewModel.syncFromRemote = { force in await engine.syncAll(force: force) }
+        viewModel.analytics = analyticsService
+        paymentsViewModel.analytics = analyticsService
         viewModel.syncFailures = { await engine.failures() }
         membersViewModels[gymId] = viewModel
         return viewModel
@@ -141,7 +159,11 @@ public final class AppContainer {
 
     public lazy var gymSetupViewModel = GymSetupViewModel(gymService: gymService)
     public lazy var sessionViewModel = SessionViewModel(authService: authService)
-    public lazy var loginViewModel = LoginViewModel(authService: authService, userService: userService)
+    public lazy var loginViewModel: LoginViewModel = {
+        let viewModel = LoginViewModel(authService: authService, userService: userService)
+        viewModel.analytics = analyticsService
+        return viewModel
+    }()
 
     public func makeDeveloperSettingsViewModel() -> DeveloperSettingsViewModel {
         DeveloperSettingsViewModel(
@@ -155,5 +177,22 @@ public final class AppContainer {
 
     public init() {
         if !Self.isUITesting { FirebaseBootstrap.configureIfAvailable() }
+        // Warnings ride along on crash reports; errors in most categories also become non-fatals.
+        LogSinks.shared.add(CrashReportingLogSink(crashReportingService: crashReportingService))
+        // Debug-project builds stay out of the production Analytics numbers.
+        analyticsService.setAnalyticsCollectionEnabled(FirebaseEnvironment.active == .production)
+        crashReportingService.setLaunchContext(appVersion: Self.appVersion, buildFlavor: FirebaseEnvironment.active.rawValue)
+        #if !os(Android) && !DEBUG
+        // Debug builds are excluded: a paused debugger looks like a hang.
+        if !Self.isUITesting {
+            let monitor = AppHangMonitor(crashReporting: crashReportingService, analytics: analyticsService)
+            monitor.start()
+            hangMonitor = monitor
+        }
+        #endif
+    }
+
+    private static var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
     }
 }

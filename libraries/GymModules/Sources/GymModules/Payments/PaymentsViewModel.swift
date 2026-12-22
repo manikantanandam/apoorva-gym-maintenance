@@ -3,6 +3,7 @@ import SkipFuse
 import Observation
 import GymModels
 import GymRepository
+import GymServices
 import ManiLogger
 
 private let logger = AppLogger(category: .ui)
@@ -16,6 +17,9 @@ public final class PaymentsViewModel {
     public var errorMessage: String?
     /// The gym's currency, set by the app shell from `Gym.currency`.
     public var currency = "INR"
+
+    /// Set by the app shell; silent until then.
+    public var analytics: AnalyticsServicing = NoOpAnalyticsService()
 
     private let repository: any PaymentRepositoryProtocol
 
@@ -198,6 +202,7 @@ public final class PaymentsViewModel {
     func addPayment(memberId: String, _ details: NewPayment) async -> Bool {
         do {
             try await repository.addPayment(memberId: memberId, details)
+            analytics.log(.paymentRecorded(mode: details.mode.rawValue, months: 1))
             await load()
             return true
         } catch PaymentError.invalidAmount {
@@ -214,6 +219,7 @@ public final class PaymentsViewModel {
     func addPayments(memberId: String, _ details: [NewPayment]) async -> Bool {
         do {
             try await repository.addPayments(memberId: memberId, details)
+            if let first = details.first { analytics.log(.paymentRecorded(mode: first.mode.rawValue, months: details.count)) }
             await load()
             return true
         } catch PaymentError.invalidAmount {
