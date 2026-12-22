@@ -11,7 +11,6 @@ struct PlanTimelineSection: View {
     let formatted: (Int) -> String
     let errorMessage: String?
     let onSetPlan: (PlanTimelineRow) -> Void
-    let onPause: (PlanTimelineRow) -> Void
     let onAddOffer: (PlanTimelineRow) -> Void
     let onEditOffer: (MemberDiscount) -> Void
     let onRemoveOffer: (MemberDiscount) -> Void
@@ -46,19 +45,14 @@ struct PlanTimelineSection: View {
         }
     }
 
-    /// Change plan / Pause (or Resume) for the current plan, at the right of the heading. They start from the current
+    /// Change plan (Set plan while there is none) for the current plan, at the right of the heading. They start from the current
     /// plan's first unpaid cycle; the plan sheet's From picker reaches any earlier unpaid cycle.
     @ViewBuilder
     private var currentPlanActions: some View {
         let current = PlanTimelineGroup.displayed(rows).last
         if let open = current?.firstOpen ?? rows.last(where: { !$0.isLocked }) {
             let paused = current?.first.isPaused ?? false
-            HStack(spacing: ManiSpacing.sm) {
-                ManiChip(paused ? "Resume" : "Change plan") { onSetPlan(open) }
-                if !paused {
-                    ManiChip("Pause") { onPause(open) }
-                }
-            }
+            ManiChip(paused ? "Set plan" : "Change plan") { onSetPlan(open) }
         }
     }
 
@@ -67,7 +61,7 @@ struct PlanTimelineSection: View {
         return VStack(alignment: .leading, spacing: ManiSpacing.md) {
             HStack(alignment: .firstTextBaseline) {
                 if row.isPaused {
-                    Text("Paused").font(.headline).foregroundStyle(theme.base.text)
+                    Text("No plan").font(.headline).foregroundStyle(theme.base.text)
                 } else if row.hasPlan {
                     Text(row.planName ?? "Custom").font(.headline).foregroundStyle(theme.base.text)
                 } else {
@@ -79,8 +73,12 @@ struct PlanTimelineSection: View {
                 }
             }
             VStack(spacing: ManiSpacing.sm) {
-                ForEach(Array(group.rows.reversed())) { line in
-                    cycleLine(line)
+                if row.isPaused && group.rows.count > 1 {
+                    pausedRunLine(group)
+                } else {
+                    ForEach(Array(group.rows.reversed())) { line in
+                        cycleLine(line)
+                    }
                 }
             }
             if let note = row.note {
@@ -122,6 +120,20 @@ struct PlanTimelineSection: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
+    /// A run of paused cycles on one panel: nothing is billed, so there is no price or offers to show per cycle.
+    private func pausedRunLine(_ group: PlanTimelineGroup) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(Self.dayText(group.first.startDate) + " - " + Self.dayText(group.last.endDate))
+                .font(.subheadline.weight(.semibold)).foregroundStyle(theme.base.text)
+            Spacer()
+            ManiStatusBadge("\(group.rows.count) cycles", kind: .neutral)
+        }
+        .padding(ManiSpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(theme.base.background.opacity(0.6))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
     private func statusKind(_ row: PlanTimelineRow) -> ManiStatusKind {
         if row.isUpcoming || row.isPaused { return .neutral }
         return row.status == .paid ? .success : .warning
@@ -148,7 +160,7 @@ struct PlanTimelineSection: View {
 
     private func statusText(_ row: PlanTimelineRow) -> String {
         if row.isUpcoming { return "Next cycle" }
-        if row.isPaused { return "Paused" }
+        if row.isPaused { return "No plan" }
         switch row.status {
         case .paid: return "Paid"
         case .partial: return "Partly paid · \(formatted(row.balance)) due"
@@ -292,7 +304,7 @@ struct SetPlanSheet: View {
                                 pausedRunPanel(run).id(run[0].id)
                             } else {
                                 if run.count > 1, run[0].isPaused {
-                                    Button("Show paused cycles together") { expandedRuns.remove(run[0].id) }
+                                    Button("Show no-plan cycles together") { expandedRuns.remove(run[0].id) }
                                         .font(.footnote.weight(.semibold))
                                 }
                                 ForEach(run) { row in
@@ -316,6 +328,8 @@ struct SetPlanSheet: View {
                         if let message = viewModel.errorMessage {
                             Text(message).foregroundStyle(theme.base.error)
                         }
+                        Text("The last plan renews on its own: new cycles are billed on it until you change it.")
+                            .font(.footnote).foregroundStyle(theme.base.textSecondary)
                         ManiButton("Save", isLoading: isSaving, isEnabled: !changedRows.isEmpty && !isSaving) {
                             if changedRows.count > 1 || drafts.values.contains(where: { $0.planId == nil }) { confirming = true } else { Task { await save() } }
                         }
@@ -384,7 +398,7 @@ struct SetPlanSheet: View {
                 }
                 .disabled(!fits(row, months: option.billingCycle.months))
             }
-            Button("Pause (no plan)") { choose(planId: nil, for: row) }
+            Button("No plan") { choose(planId: nil, for: row) }
             if drafts[row.id] != nil {
                 Button("Undo change") { drafts[row.id] = nil }
             }
@@ -416,7 +430,7 @@ struct SetPlanSheet: View {
                 Spacer()
                 if run.contains(where: { isChanged($0) }) { ManiStatusBadge("Changed", kind: .warning) }
             }
-            planMenu(for: first, title: "Paused · \(run.count) cycles", fee: viewModel.formatted(0))
+            planMenu(for: first, title: "No plan · \(run.count) cycles", fee: viewModel.formatted(0))
             if !names.isEmpty {
                 Text("Was \(names.joined(separator: ", "))").font(.footnote).foregroundStyle(theme.base.textSecondary)
             }
@@ -446,7 +460,7 @@ struct SetPlanSheet: View {
     }
 
     private func label(_ row: PlanTimelineRow) -> String {
-        if row.isPaused { return "Paused" }
+        if row.isPaused { return "No plan" }
         return row.hasPlan ? "\(row.planName ?? "Custom") · \(row.billingCycle.title)" : "No plan set"
     }
 

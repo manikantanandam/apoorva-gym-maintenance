@@ -38,7 +38,6 @@ struct MemberDetailView: View {
                             rows: timeline, currency: viewModel.currency, formatted: viewModel.formatted,
                             errorMessage: viewModel.payments.errorMessage,
                             onSetPlan: { setPlanRequest = SetPlanRequest(row: $0, allUnpaid: false) },
-                            onPause: { setPlanRequest = SetPlanRequest(row: $0, allUnpaid: false, pause: true) },
                             onAddOffer: { discountSheet = DiscountSheet(discount: nil, startMonth: $0.startMonth) },
                             onEditOffer: { discountSheet = DiscountSheet(discount: $0) },
                             onRemoveOffer: { offer in
@@ -106,25 +105,25 @@ struct MemberDetailView: View {
                         }
                         HStack(spacing: ManiSpacing.sm) {
                             ManiStatusBadge(member.status == .active ? "Active" : "Inactive", kind: member.status == .active ? .success : .neutral)
-                            ManiStatusBadge(planTitle(member), kind: .neutral)
+                            ManiStatusBadge(currentPlanTitle(member), kind: currentRow.map { $0.isPaused || !$0.hasPlan } ?? false ? .warning : .neutral)
                         }
                     }
                     Spacer()
                 }
                 Divider()
                 HStack(alignment: .top) {
-                    feeCell("Cardio", member.fee.cardio)
-                    feeCell("Strength", member.fee.strength)
-                    feeCell("Personal", member.fee.personal)
+                    feeCell("Cardio", billedFee(member).cardio)
+                    feeCell("Strength", billedFee(member).strength)
+                    feeCell("Personal", billedFee(member).personal)
                 }
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Total per cycle").font(.footnote).foregroundStyle(theme.base.textSecondary)
-                        Text("\(member.billingCycle.title) · joined \(Self.dateText(member.joinedOn))")
+                        Text("\(currentPlanLine(member)) · joined \(Self.dateText(member.joinedOn))")
                             .font(.caption).foregroundStyle(theme.base.textSecondary)
                     }
                     Spacer()
-                    Text(viewModel.formatted(member.fee.total)).font(.title3.weight(.bold)).foregroundStyle(theme.base.text)
+                    Text(viewModel.formatted(billedFee(member).total)).font(.title3.weight(.bold)).foregroundStyle(theme.base.text)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -196,6 +195,27 @@ struct MemberDetailView: View {
         dues = await viewModel.payments.dues(memberId: memberId)
         pending = await viewModel.payments.pendingMonths(memberId: memberId)
         timeline = await viewModel.payments.planTimeline(memberId: memberId)
+    }
+
+    /// The latest cycle that has begun. The member's own plan fields keep the last plan after a pause, so the header
+    /// reads the timeline instead.
+    private var currentRow: PlanTimelineRow? { timeline.last { !$0.isUpcoming } }
+
+    private func currentPlanTitle(_ member: Member) -> String {
+        guard let row = currentRow else { return planTitle(member) }
+        if row.isPaused { return "No plan" }
+        return row.hasPlan ? planTitle(member) : "No plan"
+    }
+
+    private func currentPlanLine(_ member: Member) -> String {
+        guard let row = currentRow, row.isPaused || !row.hasPlan else { return member.billingCycle.title }
+        return row.isPaused ? "No plan" : "No plan set"
+    }
+
+    /// What the member is billed per cycle now: nothing while paused or without a plan.
+    private func billedFee(_ member: Member) -> MemberFee {
+        guard let row = currentRow, row.isPaused || !row.hasPlan else { return member.fee }
+        return MemberFee()
     }
 
     /// The current plan's name; "Custom" when the fees were typed by hand.

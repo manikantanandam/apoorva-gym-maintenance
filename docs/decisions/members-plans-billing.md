@@ -72,3 +72,8 @@ Approved by the owner. Nothing here changes unless they ask, and any change is r
 - One rule, no scope options: a pick changes its cycle and every unpaid cycle after it, and never the cycles above it. Picking on a cycle drops picks already made below it. Pausing a cycle pauses the ones after it; picking a plan on a later cycle resumes.
 - After every pick the repository lays the cycles out again (`previewPlans`), so a longer plan swallows the cycles it covers and a pause shows its one-month cycles. Nothing is saved until Save, which applies all picks together (`applyPlans`) or none.
 - A plan that would run over a paid cycle is greyed out, with a line saying which paid date limits the length.
+
+## Paused runs and the header (decided 2026-12-22)
+- On the member page, a run of paused cycles shows as one panel (first day to last day, "Paused · N cycles") instead of one panel per cycle. Asked for by the owner, so this changes the locked View Member screen on purpose.
+- The header card reads the latest begun cycle: when paused it shows a "Paused" badge and zero fees; with no plan, "No plan". The member's own plan fields keep the last plan and are not used while paused.
+- Wording (2026-12-22): owners see "No plan", not "Paused", everywhere (header, timeline, plan sheet menu, chips). The data is unchanged: it is still the "paused" history entry.
