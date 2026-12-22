@@ -150,10 +150,18 @@ public struct DuesView: View {
                             }
                         }
                         Spacer()
-                        Text(viewModel.formatted(dues.balance))
-                            .font(theme.typography.kpiValue)
-                            .foregroundStyle(tint)
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(viewModel.formatted(dues.balance))
+                                .font(theme.typography.kpiValue)
+                                .foregroundStyle(tint)
+                            Text("of \(viewModel.formatted(dues.charged)) charged")
+                                .font(.caption2)
+                                .foregroundStyle(theme.base.textSecondary)
+                        }
                     }
+                    cycleRows(cycles)
+                    // The bar only says something once a part has been paid.
+                    if dues.paid > 0 {
                     VStack(alignment: .leading, spacing: ManiSpacing.xs) {
                         progressBar(progress, tint: tint)
                         HStack {
@@ -170,13 +178,51 @@ public struct DuesView: View {
                                 .foregroundStyle(tint)
                         }
                     }
+                    }
                     if let first = cycles.first, let start = Self.cycleStart(first, joinedOn: row.member.joinedOn) {
-                        cycleFooter(member: row.member, start: start, last: lastPayment[row.member.id])
+                        cycleFooter(member: row.member, start: start, next: row.nextCycleStart, last: lastPayment[row.member.id])
                     }
                 }
             }
         }
         .buttonStyle(.plain)
+    }
+
+    /// One line per unpaid cycle on a soft panel: a number, its first and last day with how long it is, and what is
+    /// still owed on it.
+    @ViewBuilder
+    private func cycleRows(_ cycles: [PendingCycle]) -> some View {
+        if !cycles.isEmpty {
+            VStack(spacing: 0) {
+                ForEach(Array(cycles.enumerated()), id: \.element.id) { index, cycle in
+                    HStack(spacing: ManiSpacing.sm) {
+                        Text("\(index + 1)")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(theme.base.textSecondary)
+                            .frame(width: 22, height: 22)
+                            .background(theme.base.border.opacity(0.6), in: Circle())
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(DueReminder.fullLabel(cycle))
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(theme.base.text)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                            Text(cycle.months == 1 ? "1 month" : "\(cycle.months) months")
+                                .font(.caption2)
+                                .foregroundStyle(theme.base.textSecondary)
+                        }
+                        Spacer(minLength: ManiSpacing.sm)
+                        Text(viewModel.formatted(cycle.balance))
+                            .font(.footnote.weight(.bold))
+                            .foregroundStyle(theme.base.text)
+                    }
+                    .padding(.vertical, ManiSpacing.sm)
+                    if index < cycles.count - 1 { Divider() }
+                }
+            }
+            .padding(.horizontal, ManiSpacing.md)
+            .background(theme.base.background.opacity(0.5), in: RoundedRectangle(cornerRadius: theme.radii.chip))
+        }
     }
 
     /// A slim paid-so-far bar. Drawn by hand so it looks the same on iOS and Android.
@@ -190,34 +236,24 @@ public struct DuesView: View {
         .frame(height: 6)
     }
 
-    /// How the member is billed, how long the oldest unpaid cycle has been waiting, and the last payment.
-    private func cycleFooter(member: Member, start: Date, last: Payment?) -> some View {
+    /// Three columns: how the member is billed, when the next bill falls, and how long the oldest unpaid cycle has been
+    /// waiting (tinted by how late it is). The last payment sits under them.
+    private func cycleFooter(member: Member, start: Date, next: Double?, last: Payment?) -> some View {
         let days = max(Self.calendar.dateComponents([.day], from: start, to: Date()).day ?? 0, 0)
         let late: Color = days > 30 ? theme.base.error : (days > 7 ? theme.base.warning : theme.base.textSecondary)
         // The billing day is the day the cycles start on, which a custom period can move away from the joining day.
-        let joinDay = Self.calendar.component(.day, from: start)
-        let daysText = days == 0 ? "Due today" : (days == 1 ? "1 day" : "\(days) days")
+        let billingDay = next.map { Self.calendar.component(.day, from: Date(timeIntervalSince1970: $0)) }
+            ?? Self.calendar.component(.day, from: start)
+        let daysText = days == 0 ? "Today" : (days == 1 ? "1 day" : "\(days) days")
         return VStack(alignment: .leading, spacing: ManiSpacing.md) {
-            HStack(spacing: ManiSpacing.sm) {
-                IconView(.clock, size: 16, color: late)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Pending from \(Self.dateText(start))")
-                        .font(theme.typography.body)
-                        .foregroundStyle(theme.base.text)
-                    Text("\(member.billingCycle.title) · \(Self.ordinal(joinDay)) \(Self.frequency(member.billingCycle))")
-                        .font(theme.typography.secondary)
-                        .foregroundStyle(theme.base.textSecondary)
-                }
-                Spacer()
-                Text(daysText)
-                    .font(theme.typography.secondary)
-                    .foregroundStyle(late)
-                    .padding(.horizontal, ManiSpacing.sm)
-                    .padding(.vertical, ManiSpacing.xs)
-                    .background(late.opacity(0.12), in: Capsule())
+            HStack(alignment: .top) {
+                footerCell("Billing", "\(member.billingCycle.title) · \(Self.ordinal(billingDay))", color: theme.base.text)
+                footerCell("Next bill", next.map { Self.dateText(Date(timeIntervalSince1970: $0)) } ?? "-", color: theme.base.text)
+                footerCell("Overdue", daysText, color: late)
             }
+            Divider()
             HStack(spacing: ManiSpacing.sm) {
-                IconView(.receipt, size: 16, color: theme.base.textSecondary)
+                IconView(.receipt, size: 14, color: theme.base.textSecondary)
                 Text(last.map { "Last paid \(Self.dateText(Date(timeIntervalSince1970: $0.paidOn)))" } ?? "No payments yet")
                     .font(theme.typography.secondary)
                     .foregroundStyle(theme.base.textSecondary)
@@ -237,13 +273,13 @@ public struct DuesView: View {
         .background(theme.base.background, in: RoundedRectangle(cornerRadius: theme.radii.chip))
     }
 
-    /// "of the month", "of every 3 months", "of every 6 months", "of every year".
-    private static func frequency(_ cycle: BillingCycle) -> String {
-        switch cycle.months {
-        case 1: "of the month"
-        case 12: "of every year"
-        default: "of every \(cycle.months) months"
+    private func footerCell(_ title: String, _ value: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption2).foregroundStyle(theme.base.textSecondary)
+            Text(value).font(.footnote.weight(.semibold)).foregroundStyle(color)
+                .lineLimit(1).minimumScaleFactor(0.8)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private static func ordinal(_ day: Int) -> String {

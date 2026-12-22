@@ -172,7 +172,8 @@ public final class MemberRepository: MemberRepositoryProtocol {
             planId: cleaned.planId
         )
         try await storage.saveMember(member)
-        try await recordPlan(of: member)
+        // A member added without a plan or fees has no plan entry, so the timeline shows "No plan set" until one is chosen.
+        if member.planId != nil || member.fee.total > 0 { try await recordPlan(of: member) }
         return member
     }
 

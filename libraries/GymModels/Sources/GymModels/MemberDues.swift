@@ -452,6 +452,16 @@ public enum DuesCalculator {
         return max(1, monthIndex(MemberPlanHistory.monthKey(for: end + 86_400)) - monthIndex(key))
     }
 
+    /// When the next cycle starts and how many months it covers, for showing "every month on the 1st". Nil only
+    /// if the member's cycles can't be laid out.
+    public static func nextCycle(member: Member, history: [MemberPlanHistory], now: Double) -> (start: Double, months: Int)? {
+        let begun = cycles(member: member, history: history, now: now)
+        let next = (begun.last.map { $0.start + $0.months }) ?? monthIndex(MemberPlanHistory.monthKey(for: member.joinedOn))
+        let key = monthKey(next)
+        let (cycle, _) = terms(for: key, member: member, history: history)
+        return (startDate(next, member: member, history: history), span(of: key, cycle: cycle, history: history))
+    }
+
     /// A custom period's last day, set to the member's joining time of day (UTC) like every other cycle boundary.
     public static func customEnd(day: Double, joinedOn: Double) -> Double {
         var calendar = Calendar(identifier: .gregorian)

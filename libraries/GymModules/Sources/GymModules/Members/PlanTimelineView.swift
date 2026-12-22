@@ -52,7 +52,7 @@ struct PlanTimelineSection: View {
     private var currentPlanActions: some View {
         let current = PlanTimelineGroup.displayed(rows).last
         if let open = current?.firstOpen ?? rows.last(where: { !$0.isLocked }) {
-            let paused = current?.first.isPaused ?? false
+            let paused = (current?.first.isPaused ?? false) || !(current?.first.hasPlan ?? true)
             ManiChip(paused ? "Set plan" : "Change plan") { onSetPlan(open) }
         }
     }
