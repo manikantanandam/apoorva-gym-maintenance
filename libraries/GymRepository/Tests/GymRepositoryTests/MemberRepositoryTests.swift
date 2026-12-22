@@ -155,3 +155,36 @@ private func nextMonth(_ key: String) -> String {
     let month = index % 12 + 1
     return "\(index / 12)-" + (month < 10 ? "0" : "") + "\(month)"
 }
+
+@Test func pausingStartsAPausedEntryAndKeepsTheCurrentPlan() async throws {
+    let f = try await makeSetPlanFixture()
+    let thisMonth = MemberPlanHistory.monthKey(for: Date().timeIntervalSince1970)
+    try await f.repository.pause(memberId: f.memberId, fromMonth: thisMonth, reason: "Travelling", changedBy: "me")
+
+    let history = try await f.repository.planHistory(memberId: f.memberId)
+    #expect(history.contains { $0.month == thisMonth && $0.isPaused && $0.reason == "Travelling" })
+    let member = try await f.members.getMember(id: f.memberId)
+    #expect(member?.fee.cardio == 500)
+}
+
+@Test func pausingAPaidCycleIsRefused() async throws {
+    let f = try await makeSetPlanFixture()
+    let joinMonth = MemberPlanHistory.monthKey(for: f.joined)
+    try await f.payments.savePayment(Payment(gymId: "o", memberId: f.memberId, amount: 500, forMonth: joinMonth))
+    await #expect(throws: MemberError.self) {
+        try await f.repository.pause(memberId: f.memberId, fromMonth: joinMonth, reason: nil, changedBy: nil)
+    }
+}
+
+@Test func settingThePlanForUnpaidMonthsReplacesLaterEntriesButNotPaidOnes() async throws {
+    let f = try await makeSetPlanFixture()
+    let gold = MembershipPlan(gymId: "o", name: "Gold", billingCycle: .monthly, fee: MemberFee(cardio: 900))
+    try await f.plans.savePlan(gold)
+    let joinMonth = MemberPlanHistory.monthKey(for: f.joined)
+    try await f.repository.setPlanForUnpaid(memberId: f.memberId, planId: gold.id, fromMonth: joinMonth, reason: nil, changedBy: nil)
+
+    let history = try await f.repository.planHistory(memberId: f.memberId)
+    let member = try await f.members.getMember(id: f.memberId)
+    #expect(history.contains { $0.month == joinMonth && $0.planName == "Gold" })
+    #expect(member?.planId == gold.id)
+}

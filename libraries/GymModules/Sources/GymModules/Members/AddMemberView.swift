@@ -22,11 +22,6 @@ struct AddMemberView: View {
     @State var showingAddPlan = false
     @State var planIdsBeforeAdd: Set<String> = []
     @State var isSaving = false
-    @State var cycleChoices: [CycleChoice] = []
-    @State var effectiveId: String?
-    /// True once the owner picked a start cycle; until then the default follows whether the plan changed.
-    @State var startTouched = false
-    @State var changeReason = ""
 
     init(viewModel: MembersViewModel, isPresented: Binding<Bool>, editing: Member? = nil) {
         self.viewModel = viewModel
@@ -62,11 +57,11 @@ struct AddMemberView: View {
                             .foregroundStyle(theme.base.text)
                         ManiInputField(label: "Notes", text: $notes, placeholder: "Optional")
                     }
-                    GymSection(editing == nil ? "Plan and fees" : "Plan") {
-                        planPicker
-                        feeFields
-                        if editing != nil && !cycleChoices.isEmpty {
-                            startSelection
+                    // Editing never changes the plan: that is done per cycle on the member's plan timeline.
+                    if editing == nil {
+                        GymSection("Plan and fees") {
+                            planPicker
+                            feeFields
                         }
                     }
                     if let message = viewModel.errorMessage {
@@ -80,12 +75,6 @@ struct AddMemberView: View {
             }
         }
         .background(theme.base.background.ignoresSafeArea())
-        // The cycles offered depend on the plan's length: a longer plan can't start where it would run over a paid bill.
-        .task(id: "\(planId) \(billingCycle.months)") {
-            guard let editing else { return }
-            cycleChoices = await viewModel.payments.planStartChoices(memberId: editing.id, months: billingCycle.months)
-            if !cycleChoices.contains(where: { $0.id == effectiveId }) { startTouched = false }
-        }
         .sheet(isPresented: $showingAddPlan, onDismiss: selectNewPlan) {
             AddPlanView(viewModel: viewModel.plans, isPresented: $showingAddPlan)
         }
@@ -150,7 +139,6 @@ struct AddMemberView: View {
     /// Picks a plan chip, or "Custom" (empty id), and fills the fees from the plan.
     private func select(_ id: String) {
         planId = id
-        startTouched = false
         applyPlan(id: id)
     }
 
@@ -197,59 +185,6 @@ struct AddMemberView: View {
         return value
     }
 
-    /// True when editing and the plan, cycle or fees now differ from what the member is on.
-    private var planChanged: Bool {
-        guard let editing else { return false }
-        let fee = MemberFee(cardio: amount(cardio) ?? 0, strength: amount(strength) ?? 0, personal: amount(personal) ?? 0)
-        return (editing.planId ?? "") != (isPlanLocked ? planId : "") || editing.fee != fee || editing.billingCycle != billingCycle
-    }
-
-    /// One cycle dropdown for the plan section. With a new plan it says which cycle that plan starts from; with the
-    /// current plan it can restart it from an earlier cycle. Either way the change and its reason go in the plan history.
-    /// Cycles that would run over a paid bill are not offered.
-    @ViewBuilder
-    private var startSelection: some View {
-        Picker("Starts from", selection: startBinding) {
-            if !planChanged {
-                Text("Keep current start").tag(String?.none)
-            }
-            ForEach(cycleChoices) { choice in
-                Text(choiceTitle(choice) + (choice.id == cycleChoices.last?.id ? " (next cycle)" : "")).tag(Optional(choice.id))
-            }
-        }
-        .foregroundStyle(theme.base.text)
-        if planChanged || chosenStart != nil {
-            Text("Bills before this cycle stay as they were, and so do their discounts. Discounts end here, so add them again if they still apply. Cycles that run over a paid bill aren't listed.")
-                .font(.footnote)
-                .foregroundStyle(theme.base.textSecondary)
-            ManiInputField(label: "Reason", text: $changeReason, placeholder: "Optional")
-        } else {
-            Text("Pick a cycle to restart this plan from it. Cycles that run over a paid bill aren't listed.")
-                .font(.footnote)
-                .foregroundStyle(theme.base.textSecondary)
-        }
-    }
-
-    private var startBinding: Binding<String?> {
-        Binding(
-            get: { startTouched ? effectiveId : (planChanged ? cycleChoices.last?.id : nil) },
-            set: { effectiveId = $0; startTouched = true }
-        )
-    }
-
-    /// The cycle the plan will start from, or nil to leave the start alone (or use this month for a new plan).
-    private var chosenStart: CycleChoice? {
-        let id = startBinding.wrappedValue
-        return cycleChoices.first { $0.id == id }
-    }
-
-    private func choiceTitle(_ choice: CycleChoice) -> String {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .none
-        return formatter.string(from: Date(timeIntervalSince1970: choice.startDate)) + " · " + choice.months.description + (choice.months == 1 ? " month" : " months")
-    }
-
     private var total: Int {
         (amount(cardio) ?? 0) + (amount(strength) ?? 0) + (amount(personal) ?? 0)
     }
@@ -269,9 +204,7 @@ struct AddMemberView: View {
             joinedOn: joinedOn.timeIntervalSince1970,
             billingCycle: billingCycle,
             fee: fee,
-            planId: isPlanLocked ? planId : nil,
-            effectiveMonth: chosenStart?.startMonth,
-            changeReason: (planChanged || chosenStart != nil) ? changeReason : nil
+            planId: editing?.planId ?? (isPlanLocked ? planId : nil)
         )
         let saved: Bool
         if let editing {

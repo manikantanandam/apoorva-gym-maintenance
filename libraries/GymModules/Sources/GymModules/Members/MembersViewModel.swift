@@ -118,13 +118,27 @@ public final class MembersViewModel {
 
     /// Puts the member on `planId` from the cycle starting in `fromMonth`. Returns true when saved, so the sheet can close.
     func setPlan(memberId: String, planId: String, fromMonth: String, reason: String) async -> Bool {
+        await savePlan { try await self.repository.setPlan(memberId: memberId, planId: planId, fromMonth: fromMonth, reason: reason, changedBy: self.changedBy) }
+    }
+
+    /// Pauses the member from the cycle starting in `fromMonth`.
+    func pause(memberId: String, fromMonth: String, reason: String) async -> Bool {
+        await savePlan { try await self.repository.pause(memberId: memberId, fromMonth: fromMonth, reason: reason, changedBy: self.changedBy) }
+    }
+
+    /// Puts the member on `planId` (nil pauses) from `fromMonth` and on every later unpaid cycle.
+    func setPlanForUnpaid(memberId: String, planId: String?, fromMonth: String, reason: String) async -> Bool {
+        await savePlan { try await self.repository.setPlanForUnpaid(memberId: memberId, planId: planId, fromMonth: fromMonth, reason: reason, changedBy: self.changedBy) }
+    }
+
+    private func savePlan(_ work: () async throws -> Void) async -> Bool {
         errorMessage = nil
         do {
-            try await repository.setPlan(memberId: memberId, planId: planId, fromMonth: fromMonth, reason: reason, changedBy: changedBy)
+            try await work()
             await load()
             return true
         } catch MemberError.billPaid {
-            errorMessage = "That plan would run over a bill that already has payments. Pick a later cycle."
+            errorMessage = "That would run over a bill that already has payments. Pick a later cycle."
         } catch MemberError.invalidEffectiveMonth {
             errorMessage = "That isn't the start of a billing cycle."
         } catch MemberError.planNotFound {

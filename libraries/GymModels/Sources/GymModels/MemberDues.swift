@@ -81,12 +81,16 @@ public struct PlanTimelineRow: Identifiable, Hashable, Sendable {
     public var planId: String?
     public var planName: String?
     public var hasPlan: Bool
+    /// True when the member is paused for this cycle on purpose: no plan, nothing charged.
+    public var isPaused: Bool = false
     /// Why the plan changed and who changed it, from the plan history, e.g. "Moved to yearly · by owner@gym.com".
     public var note: String?
     public var billingCycle: BillingCycle
     /// What the plan (or a bill adjustment) charges before offers, and what the offers took off.
     public var gross: Int
     public var discount: Int
+    /// The offers (discounts) that apply to this cycle, oldest first. Each may also cover other cycles.
+    public var offers: [MemberDiscount]
     public var paid: Int
     /// True for the cycle that has not begun yet.
     public var isUpcoming: Bool
@@ -180,6 +184,10 @@ public enum DuesCalculator {
         }
     }
 
+    private static func offers(covering first: String, lastKey last: String, among discounts: [MemberDiscount]) -> [MemberDiscount] {
+        discounts.filter { !$0.isDeleted && $0.overlaps(firstMonth: first, lastMonth: last) }.sorted { $0.fromMonth < $1.fromMonth }
+    }
+
     private static func changeNote(_ entry: MemberPlanHistory) -> String? {
         let parts = [entry.reason, entry.changedBy.map { "by \($0)" }].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
@@ -199,10 +207,12 @@ public enum DuesCalculator {
                 planId: entry?.planId,
                 planName: entry?.title,
                 hasPlan: entry != nil,
+                isPaused: entry?.isPaused ?? false,
                 note: entry.flatMap(changeNote),
                 billingCycle: terms(for: key, member: member, history: history).0,
                 gross: item.cycle.amount + item.cycle.discount,
                 discount: item.cycle.discount,
+                offers: offers(covering: key, lastKey: monthKey(item.cycle.start + item.cycle.months - 1), among: discounts),
                 paid: item.paid,
                 isUpcoming: false
             )
@@ -215,7 +225,8 @@ public enum DuesCalculator {
         let net = MemberDiscount.net(of: gross, discounts: discounts, firstMonth: key, lastMonth: lastKey)
         let entry = MemberPlanHistory.entry(for: key, in: history)
         rows.append(PlanTimelineRow(startMonth: key, lastMonth: lastKey, months: cycle.months, planId: entry?.planId, planName: entry?.title,
-                                    hasPlan: entry != nil, note: entry.flatMap(changeNote), billingCycle: cycle, gross: gross.total, discount: gross.total - net.total, paid: 0, isUpcoming: true))
+                                    hasPlan: entry != nil, isPaused: entry?.isPaused ?? false, note: entry.flatMap(changeNote), billingCycle: cycle, gross: gross.total, discount: gross.total - net.total,
+                                    offers: offers(covering: key, lastKey: lastKey, among: discounts), paid: 0, isUpcoming: true))
         return rows
     }
 
@@ -346,6 +357,8 @@ public enum DuesCalculator {
     /// recorded later), else what the member has now.
     private static func terms(for month: String, member: Member, history: [MemberPlanHistory]) -> (BillingCycle, MemberFee) {
         if let entry = MemberPlanHistory.entry(for: month, in: history) ?? history.min(by: { $0.month < $1.month }) {
+            // A pause bills nothing, one month at a time, so a plan picked later can start in any month.
+            if entry.isPaused { return (.monthly, MemberFee()) }
             return (entry.billingCycle, entry.fee)
         }
         return (member.billingCycle, member.fee)

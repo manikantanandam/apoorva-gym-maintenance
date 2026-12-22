@@ -14,13 +14,11 @@ struct MemberDetailView: View {
     @State var showingEdit = false
     @State var showDeleteConfirm = false
     @State var timeline: [PlanTimelineRow] = []
-    @State var timelineRow: PlanTimelineRow?
-    @State var setPlanRow: PlanTimelineRow?
+    @State var setPlanRequest: SetPlanRequest?
     @State var dues: MemberDues?
     @State var pending: [PendingCycle] = []
     @State var showingPayment = false
     @State var showingPaymentHistory = false
-    @State var discounts: [MemberDiscount] = []
     @State var discountSheet: DiscountSheet?
 
     var body: some View {
@@ -36,9 +34,22 @@ struct MemberDetailView: View {
                         header(member)
                         duesTiles
                         actions(member)
-                        discountsSection
                         planSection(member)
-                        PlanTimelineSection(rows: timeline, formatted: viewModel.formatted, onSelect: { timelineRow = $0 })
+                        PlanTimelineSection(
+                            rows: timeline, currency: viewModel.currency, formatted: viewModel.formatted,
+                            errorMessage: viewModel.payments.errorMessage,
+                            onSetPlan: { setPlanRequest = SetPlanRequest(row: $0, allUnpaid: false) },
+                            onSetUnpaid: { row in setPlanRequest = SetPlanRequest(row: row, allUnpaid: true) },
+                            onPause: { setPlanRequest = SetPlanRequest(row: $0, allUnpaid: false, pause: true) },
+                            onAddOffer: { discountSheet = DiscountSheet(discount: nil, startMonth: $0.startMonth) },
+                            onEditOffer: { discountSheet = DiscountSheet(discount: $0) },
+                            onRemoveOffer: { offer in
+                                Task {
+                                    viewModel.payments.errorMessage = nil
+                                    if await viewModel.payments.removeDiscount(id: offer.id) { await reloadDues() }
+                                }
+                            }
+                        )
                         if let notes = member.notes {
                             GymSection("Notes") { Text(notes).foregroundStyle(theme.base.text) }
                         }
@@ -62,19 +73,8 @@ struct MemberDetailView: View {
                     DiscountFormView(viewModel: viewModel.payments, member: member, planTitle: planTitle(member), editing: sheet.discount, initialStartMonth: sheet.startMonth,
                                      onClose: { discountSheet = nil })
                 }
-                .confirmationDialog(timelineRow.map { PlanTimelineSection.label($0) } ?? "", isPresented: Binding(get: { timelineRow != nil }, set: { if !$0 { timelineRow = nil } }), titleVisibility: .visible) {
-                    if let row = timelineRow, !row.isLocked {
-                        Button("Set plan from here") { setPlanRow = row }
-                        Button("Add offer") { discountSheet = DiscountSheet(discount: nil, startMonth: row.startMonth) }
-                    }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    if timelineRow?.isLocked == true {
-                        Text("This cycle has a payment, so its plan and offers are locked.")
-                    }
-                }
-                .sheet(item: $setPlanRow, onDismiss: { Task { await reloadDues() } }) { row in
-                    SetPlanSheet(viewModel: viewModel, memberId: member.id, row: row, onClose: { setPlanRow = nil })
+                .sheet(item: $setPlanRequest, onDismiss: { Task { await reloadDues() } }) { request in
+                    SetPlanSheet(viewModel: viewModel, memberId: member.id, rows: timeline.filter { !$0.isLocked }, request: request, onClose: { setPlanRequest = nil })
                 }
                 .sheet(isPresented: $showingEdit) {
                     AddMemberView(viewModel: viewModel, isPresented: $showingEdit, editing: member)
@@ -145,62 +145,9 @@ struct MemberDetailView: View {
     }
 
     @ViewBuilder
-    /// Discount runs, newest first. A running one can be ended; an ended one can be resumed as a new run.
-    private var discountsSection: some View {
-        VStack(alignment: .leading, spacing: ManiSpacing.sm) {
-            GymHeading("Discounts")
-            ManiCard {
-                VStack(alignment: .leading, spacing: ManiSpacing.md) {
-                    if discounts.isEmpty {
-                        Text("No discounts. Add one for a run of months.").foregroundStyle(theme.base.textSecondary)
-                    }
-                    ForEach(discounts.reversed()) { discount in
-                        HStack(alignment: .top) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(discount.label(currency: viewModel.currency)).foregroundStyle(theme.base.text)
-                                Text(range(discount)).font(.footnote).foregroundStyle(theme.base.textSecondary)
-                                if let split = discount.split {
-                                    Text("Cardio \(viewModel.formatted(split.cardio)) · Strength \(viewModel.formatted(split.strength)) · PT \(viewModel.formatted(split.personal))")
-                                        .font(.footnote).foregroundStyle(theme.base.textSecondary)
-                                }
-                                if let note = discount.note {
-                                    Text(note).font(.footnote).foregroundStyle(theme.base.textSecondary)
-                                }
-                            }
-                            Spacer()
-                            HStack(spacing: ManiSpacing.sm) {
-                                ManiChip("Edit") {
-                                    discountSheet = DiscountSheet(discount: discount)
-                                }
-                                ManiChip("Remove") {
-                                    Task {
-                                        viewModel.payments.errorMessage = nil
-                                        if await viewModel.payments.removeDiscount(id: discount.id) { await reloadDues() }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if let message = viewModel.payments.errorMessage {
-                        Text(message).font(.footnote).foregroundStyle(theme.base.error)
-                    }
-                    ManiChip("Add discount") {
-                        discountSheet = DiscountSheet(discount: nil)
-                    }
-                }
-            }
-        }
-    }
-
-    /// "Jan 2026 - Mar 2026", or "Jan 2026 onwards" while it is still running.
-    private func range(_ discount: MemberDiscount) -> String {
-        guard let to = discount.toMonth else { return "\(Self.monthText(discount.fromMonth)) onwards" }
-        return "\(Self.monthText(discount.fromMonth)) - \(Self.monthText(to))"
-    }
-
     private func planSection(_ member: Member) -> some View {
         VStack(alignment: .leading, spacing: ManiSpacing.sm) {
-            GymHeading("Plan")
+            GymHeading("Current plan")
             ManiKeyValueSummary(rows: [
                 ManiKeyValue("Plan", planTitle(member)),
                 ManiKeyValue("Billing cycle", member.billingCycle.title),
@@ -239,25 +186,12 @@ struct MemberDetailView: View {
         dues = await viewModel.payments.dues(memberId: memberId)
         pending = await viewModel.payments.pendingMonths(memberId: memberId)
         timeline = await viewModel.payments.planTimeline(memberId: memberId)
-        discounts = await viewModel.payments.discounts(memberId: memberId)
     }
 
     /// The current plan's name; "Custom" when the fees were typed by hand.
     private func planTitle(_ member: Member) -> String {
         guard let planId = member.planId else { return "Custom" }
         return viewModel.plans.plans.first { $0.id == planId }?.name ?? "Custom"
-    }
-
-    /// "2026-12" -> "Dec 2026".
-    private static func monthText(_ key: String) -> String {
-        let parser = DateFormatter()
-        parser.dateFormat = "yyyy-MM"
-        parser.timeZone = TimeZone(identifier: "UTC")
-        guard let date = parser.date(from: key) else { return key }
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MMM yyyy"
-        formatter.timeZone = TimeZone(identifier: "UTC")
-        return formatter.string(from: date)
     }
 
     /// Stored in UTC; shown in the device's time zone.

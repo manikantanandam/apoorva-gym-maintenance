@@ -328,7 +328,7 @@ public final class PaymentRepository: PaymentRepositoryProtocol {
     }
 
     public func removeDiscount(id: String) async throws {
-        guard var discount = try await discountStorage.getDiscount(id: id), !discount.isDeleted else {
+        guard let discount = try await discountStorage.getDiscount(id: id), !discount.isDeleted else {
             throw PaymentError.discountNotFound
         }
         guard let member = try await memberStorage.getMember(id: discount.memberId), !member.isDeleted else {

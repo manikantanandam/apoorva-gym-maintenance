@@ -30,7 +30,15 @@ With several months pending, the member page shows one **Plan timeline** instead
 - One row per billing cycle that has begun, plus the next one: cycle label (Jul 2026, or Aug to Oct 2026), plan name, cycle length, fee, the offer taken off, what it charges, and paid, partly paid or unpaid. The reason and who changed the plan show under the row.
 - Mixed plans work: a monthly plan for July and a quarterly plan from August give rows Jul, Aug to Oct, Nov to Jan.
 - A cycle with no plan entry reaching it shows "No plan set" and is set by tapping it.
-- Tap a row for **Set plan from here** (pick one of the gym's plans; it runs from that cycle until the next plan entry) and **Add offer** (the discount form opens on that cycle).
-- A row with a payment is locked. Setting a plan is refused when the plan's months would run over a paid cycle.
+- Each card has its own buttons: **Change plan** (or **Set plan**), which picks one of the gym's plans to run from that cycle until the next plan entry, and **Add offer** (the discount form opens on that cycle). The offers covering the card are listed on it with **Edit** and **Remove**. The standalone Discounts section is gone.
+- The card shows the final price large, with the plan price struck through when an offer applies.
+- A card with a payment is locked: no plan or offer buttons. Setting a plan is refused when the plan's months would run over a paid cycle.
 - Setting a plan for the latest cycle updates the member's current plan; for an earlier cycle it leaves the current plan alone.
 - Offers stay as they are when a plan is set from the timeline (the Edit member plan change still ends offers where the new plan starts).
+
+## Paused cycles and bulk plan setting (decided 2026-12-22)
+- A cycle can have no plan on purpose (member dropped out, returns later). This is "Paused", different from "Not set", which needs attention.
+- Paused is a history entry marked "no plan"; it charges 0 and adds nothing to dues or reminders. Paid cycles can't be paused.
+- Resuming needs an explicit plan pick; nothing defaults to the last plan. The first cycle after a pause starts in the month chosen.
+- One "Set plan for unpaid months" sheet replaces all unpaid cycles from a chosen start, with a preview; paid cycles are untouched. Per-card "Change plan" stays for mixed cases.
+- Edit member changes details only; plan changes live on the timeline.

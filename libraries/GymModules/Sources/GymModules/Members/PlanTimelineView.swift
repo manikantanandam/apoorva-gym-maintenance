@@ -2,52 +2,102 @@ import SwiftUI
 import GymModels
 import ManiSwiftUIComponents
 
-/// One row per billing cycle: the plan it is on, what the offers took off, what it charges and whether it is paid.
-/// Tapping a row opens its actions (set the plan from here, add an offer).
+/// One card per billing cycle: the plan it is on, its offers, and the final price. Plan and offers are changed on the card.
 struct PlanTimelineSection: View {
     @Environment(\.maniTheme) var theme
     let rows: [PlanTimelineRow]
+    let currency: String
     let formatted: (Int) -> String
-    let onSelect: (PlanTimelineRow) -> Void
+    let errorMessage: String?
+    let onSetPlan: (PlanTimelineRow) -> Void
+    /// Opens the plan sheet on the first unpaid cycle, set to replace every unpaid cycle from there.
+    let onSetUnpaid: (PlanTimelineRow) -> Void
+    let onPause: (PlanTimelineRow) -> Void
+    let onAddOffer: (PlanTimelineRow) -> Void
+    let onEditOffer: (MemberDiscount) -> Void
+    let onRemoveOffer: (MemberDiscount) -> Void
 
     var body: some View {
         if !rows.isEmpty {
-            GymSection("Plan timeline") {
+            VStack(alignment: .leading, spacing: ManiSpacing.sm) {
+                GymHeading("Plan timeline")
+                if let first = rows.first(where: { !$0.isLocked }) {
+                    ManiChip("Set plan for unpaid months") { onSetUnpaid(first) }
+                }
                 ForEach(rows) { row in
-                    Button { onSelect(row) } label: { rowView(row) }
-                        .buttonStyle(.plain)
+                    ManiCard { card(row) }
+                }
+                if let errorMessage {
+                    Text(errorMessage).font(.footnote).foregroundStyle(theme.base.error)
                 }
             }
         }
     }
 
-    private func rowView(_ row: PlanTimelineRow) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                Text(Self.label(row)).fontWeight(.semibold).foregroundStyle(theme.base.text)
+    private func card(_ row: PlanTimelineRow) -> some View {
+        VStack(alignment: .leading, spacing: ManiSpacing.sm) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Self.label(row)).fontWeight(.semibold).foregroundStyle(theme.base.text)
+                    if row.isPaused {
+                        Text("Paused · nothing billed").font(.footnote).foregroundStyle(theme.base.textSecondary)
+                    } else if row.hasPlan {
+                        Text("\(row.planName ?? "Custom") · \(row.billingCycle.title)")
+                            .font(.footnote).foregroundStyle(theme.base.textSecondary)
+                    } else {
+                        Text("No plan set").font(.footnote).foregroundStyle(theme.base.error)
+                    }
+                }
                 Spacer()
-                Text(formatted(row.charged)).fontWeight(.semibold).foregroundStyle(theme.base.text)
+                VStack(alignment: .trailing, spacing: 2) {
+                    if row.discount > 0 {
+                        Text(formatted(row.gross)).font(.footnote).strikethrough().foregroundStyle(theme.base.textSecondary)
+                    }
+                    Text(formatted(row.charged)).font(.title3.weight(.bold)).foregroundStyle(theme.base.text)
+                    Text(row.isPaused ? "paused" : (row.discount > 0 ? "final price" : "per cycle")).font(.caption).foregroundStyle(theme.base.textSecondary)
+                }
             }
-            if row.hasPlan {
-                Text("\(row.planName ?? "Custom") · \(row.billingCycle.title) · \(formatted(row.gross)) per cycle")
-                    .font(.footnote).foregroundStyle(theme.base.textSecondary)
-            } else {
-                Text("No plan set · tap to set one").font(.footnote).foregroundStyle(theme.base.error)
-            }
-            if row.discount > 0 {
-                Text("Offer −\(formatted(row.discount))").font(.footnote).foregroundStyle(theme.base.textSecondary)
+            ForEach(row.offers) { offer in
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(offer.label(currency: currency)).font(.footnote.weight(.semibold)).foregroundStyle(theme.base.text)
+                        Text(Self.range(offer)).font(.caption).foregroundStyle(theme.base.textSecondary)
+                        if let note = offer.note {
+                            Text(note).font(.caption).foregroundStyle(theme.base.textSecondary)
+                        }
+                    }
+                    Spacer()
+                    if !row.isLocked {
+                        HStack(spacing: ManiSpacing.sm) {
+                            ManiChip("Edit") { onEditOffer(offer) }
+                            ManiChip("Remove") { onRemoveOffer(offer) }
+                        }
+                    }
+                }
             }
             Text(statusText(row)).font(.footnote).foregroundStyle(theme.base.textSecondary)
             if let note = row.note {
                 Text(note).font(.footnote).foregroundStyle(theme.base.textSecondary)
             }
+            if row.isLocked {
+                Text("Locked: this cycle has a payment, so its plan and offers can't change.")
+                    .font(.footnote).foregroundStyle(theme.base.textSecondary)
+            } else {
+                HStack(spacing: ManiSpacing.sm) {
+                    ManiChip(row.isPaused ? "Resume" : (row.hasPlan ? "Change plan" : "Set plan")) { onSetPlan(row) }
+                    if !row.isPaused {
+                        ManiChip("Pause") { onPause(row) }
+                        ManiChip(row.offers.isEmpty ? "Add offer" : "Add another offer") { onAddOffer(row) }
+                    }
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 4)
     }
 
     private func statusText(_ row: PlanTimelineRow) -> String {
         if row.isUpcoming { return "Next cycle" }
+        if row.isPaused { return "Paused" }
         switch row.status {
         case .paid: return "Paid"
         case .partial: return "Partly paid · \(formatted(row.balance)) due"
@@ -55,7 +105,13 @@ struct PlanTimelineSection: View {
         }
     }
 
-    /// "Jul 2026" for a one-month cycle, "Aug to Oct 2026" for a longer one.
+    /// "Jan 2026 - Mar 2026", or "Jan 2026 onwards" while it is still running.
+    static func range(_ discount: MemberDiscount) -> String {
+        guard let to = discount.toMonth else { return "\(monthText(discount.fromMonth)) onwards" }
+        return "\(monthText(discount.fromMonth)) - \(monthText(to))"
+    }
+
+    /// "Jul 2026" for a one-month cycle, "Aug 2026 to Oct 2026" for a longer one.
     static func label(_ row: PlanTimelineRow) -> String {
         guard row.months > 1 else { return monthText(row.startMonth) }
         return monthText(row.startMonth) + " to " + monthText(row.lastMonth)
@@ -73,17 +129,35 @@ struct PlanTimelineSection: View {
     }
 }
 
-/// Picks one of the gym's plans for a timeline row. The plan runs from that cycle until the member's next plan entry.
+/// What the plan sheet opens on: the cycle, and whether it should replace every unpaid cycle from there.
+struct SetPlanRequest: Identifiable {
+    let row: PlanTimelineRow
+    let allUnpaid: Bool
+    var pause = false
+    var id: String { row.id + (allUnpaid ? "-unpaid" : "") + (pause ? "-pause" : "") }
+}
+
+/// Picks one of the gym's plans, or a pause, from a cycle. It runs until the member's next plan entry, or, with
+/// "all unpaid cycles", replaces the plan on every later unpaid cycle too. Resuming after a pause is an explicit pick.
 struct SetPlanSheet: View {
     @Environment(\.maniTheme) var theme
     let viewModel: MembersViewModel
     let memberId: String
-    let row: PlanTimelineRow
+    /// Cycles that can still change, oldest first.
+    let rows: [PlanTimelineRow]
+    let request: SetPlanRequest
     let onClose: () -> Void
 
+    static let pausedId = "__paused__"
+
     @State var selectedPlanId = ""
+    @State var fromMonth = ""
+    @State var allUnpaid = false
     @State var reason = ""
     @State var isSaving = false
+
+    private var isPause: Bool { selectedPlanId == Self.pausedId }
+    private var chosenPlan: MembershipPlan? { viewModel.plans.activePlans.first { $0.id == selectedPlanId } }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -92,44 +166,81 @@ struct SetPlanSheet: View {
             })
             ScrollView {
                 VStack(alignment: .leading, spacing: ManiSpacing.lg) {
-                    GymSection("From \(PlanTimelineSection.label(row))") {
+                    GymSection("Plan") {
                         if viewModel.plans.activePlans.isEmpty {
                             Text("The gym has no plans yet. Add one in Gym details.").foregroundStyle(theme.base.textSecondary)
                         }
                         ForEach(viewModel.plans.activePlans) { plan in
-                            Button { selectedPlanId = plan.id } label: {
-                                HStack {
-                                    VStack(alignment: .leading) {
-                                        Text(plan.name).foregroundStyle(theme.base.text)
-                                        Text("\(plan.billingCycle.title) · \(viewModel.formatted(plan.fee.total))")
-                                            .font(.footnote).foregroundStyle(theme.base.textSecondary)
-                                    }
-                                    Spacer()
-                                    if selectedPlanId == plan.id { Image(systemName: "checkmark").foregroundStyle(theme.base.text) }
-                                }
+                            option(id: plan.id, title: plan.name, detail: "\(plan.billingCycle.title) · \(viewModel.formatted(plan.fee.total))")
+                        }
+                        option(id: Self.pausedId, title: "No plan (paused)", detail: "Nothing is billed until a plan is picked again")
+                    }
+                    GymSection("Applies to") {
+                        Picker("From", selection: $fromMonth) {
+                            ForEach(rows) { row in
+                                Text(PlanTimelineSection.label(row)).tag(row.startMonth)
                             }
-                            .buttonStyle(.plain)
+                        }
+                        .foregroundStyle(theme.base.text)
+                        HStack(spacing: ManiSpacing.sm) {
+                            ManiChip("Until next change", isSelected: !allUnpaid) { allUnpaid = false }
+                            ManiChip("All unpaid cycles", isSelected: allUnpaid) { allUnpaid = true }
                         }
                         ManiInputField(label: "Reason", text: $reason, placeholder: "Optional")
-                        Text("The plan applies from this cycle until the member's next plan change. Offers stay as they are. A plan can't run over a bill that already has payments.")
-                            .font(.footnote).foregroundStyle(theme.base.textSecondary)
+                        Text(summary).font(.footnote).foregroundStyle(theme.base.textSecondary)
                     }
                     if let message = viewModel.errorMessage {
                         Text(message).foregroundStyle(theme.base.error)
                     }
-                    ManiButton("Save", isLoading: isSaving, isEnabled: !selectedPlanId.isEmpty && !isSaving) {
-                        Task {
-                            isSaving = true
-                            let saved = await viewModel.setPlan(memberId: memberId, planId: selectedPlanId, fromMonth: row.startMonth, reason: reason)
-                            isSaving = false
-                            if saved { onClose() }
-                        }
+                    ManiButton("Save", isLoading: isSaving, isEnabled: !selectedPlanId.isEmpty && !fromMonth.isEmpty && !isSaving) {
+                        Task { await save() }
                     }
                 }
                 .padding(ManiSpacing.lg)
             }
         }
         .background(theme.base.background.ignoresSafeArea())
-        .task { viewModel.errorMessage = nil }
+        .task {
+            viewModel.errorMessage = nil
+            fromMonth = request.row.startMonth
+            allUnpaid = request.allUnpaid
+            if request.pause { selectedPlanId = Self.pausedId }
+        }
+    }
+
+    private func option(id: String, title: String, detail: String) -> some View {
+        Button { selectedPlanId = id } label: {
+            HStack {
+                VStack(alignment: .leading) {
+                    Text(title).foregroundStyle(theme.base.text)
+                    Text(detail).font(.footnote).foregroundStyle(theme.base.textSecondary)
+                }
+                Spacer()
+                if selectedPlanId == id { Image(systemName: "checkmark").foregroundStyle(theme.base.text) }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Says what Save will do, before it does it.
+    private var summary: String {
+        let from = PlanTimelineSection.monthText(fromMonth)
+        let what = isPause ? "Paused" : (chosenPlan.map { "\($0.name) · \($0.billingCycle.title)" } ?? "The plan")
+        let scope = allUnpaid ? "on every unpaid cycle from \(from)" : "from \(from) until the next plan change"
+        return "\(what) \(scope). Cycles with a payment are never changed. Offers stay as they are."
+    }
+
+    private func save() async {
+        isSaving = true
+        let saved: Bool
+        if allUnpaid {
+            saved = await viewModel.setPlanForUnpaid(memberId: memberId, planId: isPause ? nil : selectedPlanId, fromMonth: fromMonth, reason: reason)
+        } else if isPause {
+            saved = await viewModel.pause(memberId: memberId, fromMonth: fromMonth, reason: reason)
+        } else {
+            saved = await viewModel.setPlan(memberId: memberId, planId: selectedPlanId, fromMonth: fromMonth, reason: reason)
+        }
+        isSaving = false
+        if saved { onClose() }
     }
 }

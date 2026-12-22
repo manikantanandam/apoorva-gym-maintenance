@@ -99,6 +99,14 @@ enum SchemaMigrations {
         // v14: where each collection's Firestore pull stopped.
         { context in
             try context.createTableIfNotExists(SyncState.self)
+        },
+        // v15: a plan entry can mark the member as paused. Fresh installs already have the column.
+        { context in
+            let table = MemberPlanHistory.table.name
+            let existing = try context.selectAll(sql: "SELECT name FROM pragma_table_info('\(table)') WHERE name = 'isPaused'")
+            if existing.isEmpty {
+                try context.exec(sql: "ALTER TABLE \"\(table)\" ADD COLUMN isPaused INTEGER NOT NULL DEFAULT 0")
+            }
         }
     ] }
 

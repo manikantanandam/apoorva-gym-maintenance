@@ -390,3 +390,43 @@ private func entry(_ month: String, _ cycle: BillingCycle, _ cardio: Int, name: 
     #expect(rows[2].discount == 500 && rows[2].charged == 500 && rows[2].gross == 1000)
     #expect(rows[1].isLocked == false)
 }
+
+@Test func timelineRowsCarryTheOffersThatCoverThem() {
+    let m = member(joined: utc(2026, 7, 1))
+    let history = [entry("2026-07", .monthly, 1000)]
+    let run = discount(.percent, 10, from: "2026-08", to: "2026-09")
+    let gone = discount(.percent, 20, from: "2026-08", deleted: true)
+    let rows = DuesCalculator.timeline(member: m, history: history, discounts: [run, gone], adjustments: [], payments: [], now: utc(2026, 10))
+    #expect(rows.map { $0.offers.count } == [0, 1, 1, 0, 0])
+    #expect(rows[1].offers.first?.id == run.id)
+}
+
+private func pausedEntry(_ month: String) -> MemberPlanHistory {
+    MemberPlanHistory(gymId: "g", memberId: "m", month: month, billingCycle: .monthly, fee: MemberFee(), isPaused: true)
+}
+
+@Test func aPausedStretchChargesNothingAndResumesOnTheChosenMonth() {
+    let m = member(joined: utc(2026, 7, 1))
+    let history = [entry("2026-07", .monthly, 1000), pausedEntry("2026-08"), entry("2026-10", .quarterly, 3000)]
+    let rows = DuesCalculator.timeline(member: m, history: history, discounts: [], adjustments: [], payments: [], now: utc(2026, 11))
+    #expect(rows.map { $0.startMonth } == ["2026-07", "2026-08", "2026-09", "2026-10", "2027-01"])
+    #expect(rows.map { $0.isPaused } == [false, true, true, false, false])
+    #expect(rows.map { $0.charged } == [1000, 0, 0, 3000, 3000])
+    #expect(DuesCalculator.charged(member: m, history: history, now: utc(2026, 11)) == 4000)
+}
+
+@Test func pausedCyclesAreNeverPendingAndTakeNoPayment() {
+    let m = member(joined: utc(2026, 7, 1))
+    let history = [entry("2026-07", .monthly, 1000), pausedEntry("2026-08")]
+    let pending = DuesCalculator.pending(member: m, history: history, payments: [payment(1000)], now: utc(2026, 9))
+    #expect(pending.isEmpty)
+    let rows = DuesCalculator.timeline(member: m, history: history, discounts: [], adjustments: [], payments: [payment(1000)], now: utc(2026, 9))
+    #expect(rows[1].isLocked == false)
+}
+
+@Test func aPausedEntryNamesItselfPausedAndOldEntriesDecodeAsNotPaused() throws {
+    #expect(pausedEntry("2026-08").title == "Paused")
+    let old = #"{"id":"a","gymId":"g","memberId":"m","month":"2026-08","billingCycle":"monthly","fee":{"cardio":1,"strength":0,"personal":0},"createdAt":1}"#
+    let decoded = try JSONDecoder().decode(MemberPlanHistory.self, from: Data(old.utf8))
+    #expect(decoded.isPaused == false)
+}
