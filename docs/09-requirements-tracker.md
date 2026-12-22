@@ -5,6 +5,8 @@ The single list of what the app must do and where each item stands. **Change rul
 Status: **Done** (written and committed), **Unverified** (written, not built or run yet), **Open** (not started or undecided).
 Last updated 2026-12-22. The project rule is that builds only run when asked, so most recent work is Unverified.
 
+> **Locked:** T-10 to T-16 (View Member design and functionality) are locked by the owner. Do not change them unless the owner asks; record any change here first.
+
 ## Delivered
 
 | ID | Requirement | Status | Decision |
@@ -20,8 +22,9 @@ Last updated 2026-12-22. The project rule is that builds only run when asked, so
 | T-10 | Deletes go to Firestore first, then local; a refused delete changes nothing | Unverified | [sync](decisions/sync.md) |
 | T-11 | Plan timeline on the member page: per-cycle plan, offer, charge and status; set a plan or add an offer per row | Unverified | [members-plans-billing](decisions/members-plans-billing.md) |
 | T-15 | Timeline card per run of continuous cycles on the same plan, each cycle a line with dates, price and status; a different plan or pause splits the card | Unverified | [members-plans-billing](decisions/members-plans-billing.md) |
-| T-16 (style locked) | Offers live on the cycle line: a tag per offer (tap: Edit/Remove) and "+ Offer" that starts on just that cycle | Unverified | [members-plans-billing](decisions/members-plans-billing.md) |
+| T-16 | Offers live on the cycle line: a tag per offer (tap: Edit/Remove) and "+ Offer" that starts on just that cycle | Unverified | [members-plans-billing](decisions/members-plans-billing.md) |
 | T-12 | Plan sheet: pick a plan or pause, a "From" cycle, and "Until next change" or "All unpaid cycles" (replaces every later unpaid cycle) | Unverified | [members-plans-billing](decisions/members-plans-billing.md) |
+| T-17 | Plan sheet is cycle-first: one panel per changeable cycle (oldest first) with a plan/pause menu, draft picks, changed badge, summary, discount warning, reason chips, confirm before bulk save | Unverified | [members-plans-billing](decisions/members-plans-billing.md) |
 | T-13 | Paused cycles: a deliberate "no plan" history entry, charges 0, resume needs an explicit plan pick; "Pause" on each card | Unverified | [members-plans-billing](decisions/members-plans-billing.md) |
 | T-14 | Remove plan changes from Edit member (details only); relabel top card "Current plan (from <cycle>)" | Unverified | [members-plans-billing](decisions/members-plans-billing.md) |
 | T-9 | Firestore rules for the synced collections, deployed to debug and prod | Done | [sync](decisions/sync.md) |

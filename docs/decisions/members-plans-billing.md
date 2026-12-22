@@ -57,3 +57,18 @@ Approved by the owner. Change it only when they ask.
 - **Actions:** Change plan and Pause (Resume when paused) sit once, at the right edge of the "Plan timeline" heading, acting from the current plan's first unpaid cycle; cards have no footer buttons. Paid cycles show no "+ Offer".
 - No "changed by" text on cards.
 - **Order:** newest first. The current plan's card is on top and earlier plans follow; inside a card the latest cycle is first. Buttons still act from the earliest unpaid cycle.
+
+## View Member: design and functionality locked (2026-12-22)
+Approved by the owner. Nothing here changes unless they ask, and any change is recorded in the tracker first.
+- **Design:** the "Member screen style" section above.
+- **Functionality:** plan timeline built from plan runs (newest first, next cycle hidden unless its plan changes); explicit cycle dates from the joining day; pause and resume with an explicit plan pick; Change plan / Pause on the timeline heading with a From picker and "Until next change" / "All unpaid cycles"; per-cycle discounts (tags, "+ Discount", Edit/Remove); paid cycles locked; Edit member is details only; remote-first deletes.
+- **Still open, not part of the lock:** a Paused status in the member list; timeout and offline behaviour for deletes (O-11).
+
+## Plan sheet (decided 2026-12-22, reworked cycle-first)
+- Focus is the cycles, not the plans. The sheet lists every cycle that can still change, oldest first, one panel each, with a plan menu (all plans plus "Pause"). Ten plans cost one menu, not ten rows.
+- A pick carries forward to later cycles until the next plan change; "Replace all later unpaid cycles" extends it over later changes. Picks are drafts until Save.
+- Menu entries whose length would run over a paid cycle are disabled. Changed panels show "Was ..." and a Changed badge.
+- Summary: cycles changed, fees before and after, discount warning. Reason chips apply to all picks. Save asks to confirm for more than one change or any pause.
+- One rule, no scope options: a pick changes its cycle and every unpaid cycle after it, and never the cycles above it. Picking on a cycle drops picks already made below it. Pausing a cycle pauses the ones after it; picking a plan on a later cycle resumes.
+- After every pick the repository lays the cycles out again (`previewPlans`), so a longer plan swallows the cycles it covers and a pause shows its one-month cycles. Nothing is saved until Save, which applies all picks together (`applyPlans`) or none.
+- A plan that would run over a paid cycle is greyed out, with a line saying which paid date limits the length.

@@ -72,7 +72,7 @@ struct MemberDetailView: View {
                                      onClose: { discountSheet = nil })
                 }
                 .sheet(item: $setPlanRequest, onDismiss: { Task { await reloadDues() } }) { request in
-                    SetPlanSheet(viewModel: viewModel, memberId: member.id, rows: timeline.filter { !$0.isLocked }, request: request, onClose: { setPlanRequest = nil })
+                    SetPlanSheet(viewModel: viewModel, memberId: member.id, rows: timeline, request: request, onClose: { setPlanRequest = nil })
                 }
                 .sheet(isPresented: $showingEdit) {
                     AddMemberView(viewModel: viewModel, isPresented: $showingEdit, editing: member)

@@ -131,6 +131,16 @@ public final class MembersViewModel {
         await savePlan { try await self.repository.setPlanForUnpaid(memberId: memberId, planId: planId, fromMonth: fromMonth, reason: reason, changedBy: self.changedBy) }
     }
 
+    /// Saves every pick together. Returns true when saved, so the sheet can close.
+    func applyPlans(memberId: String, picks: [PlanPick], reason: String) async -> Bool {
+        await savePlan { try await self.repository.applyPlans(memberId: memberId, picks: picks, reason: reason, changedBy: self.changedBy) }
+    }
+
+    /// The timeline as it would be after `picks`, or nil when they can't be applied (the sheet keeps its last preview).
+    func previewPlans(memberId: String, picks: [PlanPick]) async -> [PlanTimelineRow]? {
+        try? await repository.previewPlans(memberId: memberId, picks: picks)
+    }
+
     private func savePlan(_ work: () async throws -> Void) async -> Bool {
         errorMessage = nil
         do {
@@ -138,7 +148,7 @@ public final class MembersViewModel {
             await load()
             return true
         } catch MemberError.billPaid {
-            errorMessage = "That would run over a bill that already has payments. Pick a later cycle."
+            errorMessage = "A payment sits inside that plan's length. Pick a later cycle or a shorter plan."
         } catch MemberError.invalidEffectiveMonth {
             errorMessage = "That isn't the start of a billing cycle."
         } catch MemberError.planNotFound {
