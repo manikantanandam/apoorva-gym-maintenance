@@ -430,3 +430,32 @@ private func pausedEntry(_ month: String) -> MemberPlanHistory {
     let decoded = try JSONDecoder().decode(MemberPlanHistory.self, from: Data(old.utf8))
     #expect(decoded.isPaused == false)
 }
+
+@Test func cyclesClubByPlanAndOffersOrPaymentsDoNotSplitThem() {
+    let m = member(joined: utc(2026, 7, 1))
+    let history = [entry("2026-07", .monthly, 1000), pausedEntry("2026-11")]
+    let off = discount(.percent, 50, from: "2026-09", to: "2026-10")
+    let rows = DuesCalculator.timeline(member: m, history: history, discounts: [off], adjustments: [], payments: [payment(1000, month: "2026-07")], now: utc(2026, 12))
+    let groups = PlanTimelineGroup.group(rows)
+    // Jul to Oct stay one monthly card despite the payment and the offer; Nov, Dec and the upcoming cycle are one pause.
+    #expect(groups.map { $0.cycles } == [4, 3])
+    #expect(groups[0].totalCharged == 3000)
+    #expect(groups[0].offers.count == 1)
+    #expect(groups[0].firstOpen?.startMonth == "2026-08")
+}
+
+@Test func identicalUnpaidCyclesClubIntoOneCard() {
+    let m = member(joined: utc(2026, 7, 1))
+    let rows = DuesCalculator.timeline(member: m, history: [entry("2026-07", .monthly, 1000)], discounts: [], adjustments: [], payments: [], now: utc(2026, 9))
+    #expect(PlanTimelineGroup.group(rows).map { $0.cycles } == [4])
+    #expect(PlanTimelineGroup.group(rows)[0].totalCharged == 3000)
+}
+
+@Test func monthlyThenQuarterlyThenMonthlyAreThreeCards() {
+    let m = member(joined: utc(2026, 7, 1))
+    let history = [entry("2026-07", .monthly, 1000), entry("2026-08", .quarterly, 3000), entry("2027-02", .monthly, 1000)]
+    let rows = DuesCalculator.timeline(member: m, history: history, discounts: [], adjustments: [], payments: [], now: utc(2026, 12))
+    let groups = PlanTimelineGroup.group(rows)
+    #expect(groups.map { $0.cycles } == [1, 2, 1])
+    #expect(groups[1].first.startMonth == "2026-08" && groups[1].last.lastMonth == "2027-01")
+}

@@ -42,3 +42,9 @@ With several months pending, the member page shows one **Plan timeline** instead
 - Resuming needs an explicit plan pick; nothing defaults to the last plan. The first cycle after a pause starts in the month chosen.
 - One "Set plan for unpaid months" sheet replaces all unpaid cycles from a chosen start, with a preview; paid cycles are untouched. Per-card "Change plan" stays for mixed cases.
 - Edit member changes details only; plan changes live on the timeline.
+
+## Timeline cards are plan runs (decided 2026-12-22)
+- One card per run of consecutive cycles on the same plan (or the same pause): Monthly (Jul), Quarterly (Aug to the next cycle), and a later Monthly again if one is added. The card header has the plan, the date range and the billed total.
+- Each cycle is a line inside the card with its dates, price after offers (gross struck through) and paid status. The upcoming cycle is a line too, but its price is not in the total.
+- Offers and payments do not split a card. Offers are listed on the card with Edit/Remove; cycle lines show the discounted price.
+- Buttons act from the first cycle that has no payment; the plan sheet's "From" picker chooses another. Cycles with a payment stay locked.

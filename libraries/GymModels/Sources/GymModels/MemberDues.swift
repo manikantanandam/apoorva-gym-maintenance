@@ -83,7 +83,7 @@ public struct PlanTimelineRow: Identifiable, Hashable, Sendable {
     public var hasPlan: Bool
     /// True when the member is paused for this cycle on purpose: no plan, nothing charged.
     public var isPaused: Bool = false
-    /// Why the plan changed and who changed it, from the plan history, e.g. "Moved to yearly · by owner@gym.com".
+    /// Why the plan changed, from the plan history, e.g. "Moved to yearly". Who changed it is kept in the history but not shown.
     public var note: String?
     public var billingCycle: BillingCycle
     /// What the plan (or a bill adjustment) charges before offers, and what the offers took off.
@@ -104,6 +104,48 @@ public struct PlanTimelineRow: Identifiable, Hashable, Sendable {
     public var status: DueStatus {
         if balance <= 0 { return .paid }
         return paid > 0 ? .partial : .unpaid
+    }
+}
+
+/// A run of consecutive cycles on the same plan (or the same pause), shown as one card with a line per cycle.
+public struct PlanTimelineGroup: Identifiable, Hashable, Sendable {
+    public var rows: [PlanTimelineRow]
+
+    public var first: PlanTimelineRow { rows[0] }
+    public var last: PlanTimelineRow { rows[rows.count - 1] }
+    public var id: String { first.startMonth }
+    /// How many billing cycles the card covers, the upcoming one included.
+    public var cycles: Int { rows.count }
+    /// Cycles that have begun; the upcoming one is not billed yet, so it isn't in the totals.
+    public var billedCycles: Int { rows.filter { !$0.isUpcoming }.count }
+    public var totalCharged: Int { rows.filter { !$0.isUpcoming }.reduce(0) { $0 + $1.charged } }
+    /// Every offer touching a cycle in the run, once each, oldest first.
+    public var offers: [MemberDiscount] {
+        var seen = Set<String>()
+        return rows.flatMap { $0.offers }.filter { seen.insert($0.id).inserted }.sorted { $0.fromMonth < $1.fromMonth }
+    }
+    /// The first cycle that can still change, where plan changes and new offers start by default.
+    public var firstOpen: PlanTimelineRow? { rows.first { !$0.isLocked } }
+    public var isLocked: Bool { firstOpen == nil }
+
+    /// Clubs neighbours on the same plan, whatever their offers or paid state: a later monthly plan splits a quarterly
+    /// run in two, but an offer or a payment does not. Offers and payments show on the cycle lines instead.
+    public static func group(_ rows: [PlanTimelineRow]) -> [PlanTimelineGroup] {
+        var groups: [PlanTimelineGroup] = []
+        for row in rows {
+            if let last = groups.last?.last, canClub(last, row) {
+                groups[groups.count - 1].rows.append(row)
+            } else {
+                groups.append(PlanTimelineGroup(rows: [row]))
+            }
+        }
+        return groups
+    }
+
+    private static func canClub(_ a: PlanTimelineRow, _ b: PlanTimelineRow) -> Bool {
+        a.hasPlan == b.hasPlan && a.isPaused == b.isPaused
+            && a.planId == b.planId && a.planName == b.planName
+            && a.billingCycle == b.billingCycle && a.months == b.months
     }
 }
 
@@ -189,8 +231,7 @@ public enum DuesCalculator {
     }
 
     private static func changeNote(_ entry: MemberPlanHistory) -> String? {
-        let parts = [entry.reason, entry.changedBy.map { "by \($0)" }].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        entry.reason
     }
 
     /// One row per billing cycle that has begun, plus the next one, each with the plan in force at its first month.
