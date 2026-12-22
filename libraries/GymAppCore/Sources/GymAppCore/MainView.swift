@@ -55,6 +55,7 @@ struct SignedInView: View {
                         gymSetup: setup,
                         themeStore: container.themeStore,
                         plans: plansViewModel(setup),
+                        sync: syncViewModel(setup),
                         makeDeveloperViewModel: { container.makeDeveloperSettingsViewModel() })
                 .tabItem { Label("Profile", systemImage: "person.crop.circle") }
         }
@@ -71,6 +72,12 @@ struct SignedInView: View {
     private func syncNow(_ setup: GymSetupViewModel) async {
         guard scenePhase == .active, case .ready(let gymIds) = setup.state else { return }
         await container.membersViewModel(gymId: gymIds[0], currency: setup.currency, gymName: setup.gym?.name ?? "").sync()
+    }
+
+    /// Drives the Profile sync row; nil until a gym exists.
+    private func syncViewModel(_ setup: GymSetupViewModel) -> MembersViewModel? {
+        guard case .ready(let gymIds) = setup.state else { return nil }
+        return container.membersViewModel(gymId: gymIds[0], currency: setup.currency, gymName: setup.gym?.name ?? "")
     }
 
     /// The gym's plans, shared with the Members tab; nil until a gym exists.

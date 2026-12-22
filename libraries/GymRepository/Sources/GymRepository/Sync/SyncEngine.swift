@@ -112,6 +112,13 @@ public actor SyncEngine {
         collections.compactMap { statuses[$0.key] }
     }
 
+    /// One line per collection that failed its last pass, e.g. "members: Missing or insufficient permissions."
+    public func failures() -> [String] {
+        collections.compactMap { collection in
+            statuses[collection.key]?.lastError.map { "\(collection.key): \($0)" }
+        }
+    }
+
     public var failedCount: Int {
         statuses.values.filter { $0.lastError != nil }.count
     }

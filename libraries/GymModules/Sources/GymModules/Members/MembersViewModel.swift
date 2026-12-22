@@ -38,6 +38,12 @@ public final class MembersViewModel {
     /// nil means this build doesn't sync.
     public var syncFromRemote: (@Sendable (Bool) async -> Int)?
 
+    /// Lines like "members: <error>" for collections whose last sync failed. Set by the app shell.
+    public var syncFailures: (@Sendable () async -> [String])?
+    public private(set) var isSyncing = false
+    public private(set) var lastSyncedAt: Date?
+    public private(set) var lastSyncFailures: [String] = []
+
     private let repository: any MemberRepositoryProtocol
 
     public init(repository: any MemberRepositoryProtocol, plans: PlansViewModel, payments: PaymentsViewModel, reports: ReportsViewModel) {
@@ -94,8 +100,13 @@ public final class MembersViewModel {
 
     /// Pulls what changed in Firestore (and uploads what's only local), then reloads every list if anything changed.
     public func sync(force: Bool = false) async {
-        guard let syncFromRemote else { return }
-        guard await syncFromRemote(force) > 0 else { return }
+        guard let syncFromRemote, !isSyncing else { return }
+        isSyncing = true
+        let changed = await syncFromRemote(force)
+        lastSyncFailures = await syncFailures?() ?? []
+        if lastSyncFailures.isEmpty { lastSyncedAt = Date() }
+        isSyncing = false
+        guard changed > 0 else { return }
         await plans.load()
         await load()
         await payments.load()

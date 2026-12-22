@@ -113,6 +113,7 @@ public final class AppContainer {
         viewModel.gymName = gymName
         let engine = makeSyncEngine(gymId: gymId)
         viewModel.syncFromRemote = { force in await engine.syncAll(force: force) }
+        viewModel.syncFailures = { await engine.failures() }
         membersViewModels[gymId] = viewModel
         return viewModel
     }
