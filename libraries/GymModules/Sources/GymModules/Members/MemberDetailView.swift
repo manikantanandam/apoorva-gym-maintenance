@@ -34,7 +34,6 @@ struct MemberDetailView: View {
                         header(member)
                         duesTiles
                         actions(member)
-                        planSection(member)
                         PlanTimelineSection(
                             rows: timeline, currency: viewModel.currency, formatted: viewModel.formatted,
                             errorMessage: viewModel.payments.errorMessage,
@@ -96,6 +95,16 @@ struct MemberDetailView: View {
         .background(theme.base.background.ignoresSafeArea())
     }
 
+    private func feeRow(_ title: String, _ value: String, isTotal: Bool = false) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text(value)
+        }
+        .font(isTotal ? .headline : .subheadline)
+        .foregroundStyle(isTotal ? theme.base.text : theme.base.textSecondary)
+    }
+
     private func header(_ member: Member) -> some View {
         ManiCard {
             VStack(spacing: ManiSpacing.sm) {
@@ -109,6 +118,14 @@ struct MemberDetailView: View {
                     ManiStatusBadge(planTitle(member), kind: .neutral)
                 }
                 Text("Joined \(Self.dateText(member.joinedOn))").font(.footnote).foregroundStyle(theme.base.textSecondary)
+                Divider()
+                VStack(spacing: ManiSpacing.xs) {
+                    feeRow("Billing cycle", member.billingCycle.title)
+                    feeRow("Cardio", viewModel.formatted(member.fee.cardio))
+                    feeRow("Strength", viewModel.formatted(member.fee.strength))
+                    feeRow("Personal training", viewModel.formatted(member.fee.personal))
+                    feeRow("Total per cycle", viewModel.formatted(member.fee.total), isTotal: true)
+                }
             }
             .frame(maxWidth: .infinity)
         }
@@ -142,21 +159,6 @@ struct MemberDetailView: View {
 
     private func actionChip(_ title: String, action: @escaping () -> Void) -> some View {
         ManiChip(title, action: action)
-    }
-
-    @ViewBuilder
-    private func planSection(_ member: Member) -> some View {
-        VStack(alignment: .leading, spacing: ManiSpacing.sm) {
-            GymHeading("Current plan")
-            ManiKeyValueSummary(rows: [
-                ManiKeyValue("Plan", planTitle(member)),
-                ManiKeyValue("Billing cycle", member.billingCycle.title),
-                ManiKeyValue("Cardio", viewModel.formatted(member.fee.cardio)),
-                ManiKeyValue("Strength", viewModel.formatted(member.fee.strength)),
-                ManiKeyValue("Personal training", viewModel.formatted(member.fee.personal)),
-                ManiKeyValue("Total per cycle", viewModel.formatted(member.fee.total))
-            ])
-        }
     }
 
     private func footer(_ member: Member) -> some View {

@@ -46,5 +46,5 @@ With several months pending, the member page shows one **Plan timeline** instead
 ## Timeline cards are plan runs (decided 2026-12-22)
 - One card per run of consecutive cycles on the same plan (or the same pause): Monthly (Jul), Quarterly (Aug to the next cycle), and a later Monthly again if one is added. The card header has the plan, the date range and the billed total.
 - Each cycle is a line inside the card with its dates, price after offers (gross struck through) and paid status. The upcoming cycle is a line too, but its price is not in the total.
-- Offers and payments do not split a card. Offers are listed on the card with Edit/Remove; cycle lines show the discounted price.
+- Offers and payments do not split a card. Each cycle line shows its offers as tags (tap for Edit/Remove) and a "+ Offer" for unpaid cycles; the line shows the discounted price. A new offer from a line covers just that cycle until extended; a tag shows its range and editing it changes every cycle it covers.
 - Buttons act from the first cycle that has no payment; the plan sheet's "From" picker chooses another. Cycles with a payment stay locked.

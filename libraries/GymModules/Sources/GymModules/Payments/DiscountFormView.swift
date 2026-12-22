@@ -152,6 +152,8 @@ struct DiscountFormView: View {
             startId = (running.map { !$0.isPaid } ?? false) ? running?.id : choices.last?.id
             if editing == nil, let month = initialStartMonth, let choice = startChoices.first(where: { $0.startMonth == month }) {
                 startId = choice.id
+                // Opened from one cycle: the offer covers just that cycle until the owner extends it.
+                hasEnd = true
             }
             endId = startId
             if let editing {

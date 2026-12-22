@@ -17,6 +17,9 @@ struct PlanTimelineSection: View {
     let onEditOffer: (MemberDiscount) -> Void
     let onRemoveOffer: (MemberDiscount) -> Void
 
+    /// The offer whose tag was tapped, while its Edit / Remove choice is showing.
+    @State var chosenOffer: MemberDiscount?
+
     var body: some View {
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: ManiSpacing.sm) {
@@ -29,6 +32,15 @@ struct PlanTimelineSection: View {
                 }
                 if let errorMessage {
                     Text(errorMessage).font(.footnote).foregroundStyle(theme.base.error)
+                }
+            }
+            .confirmationDialog(chosenOffer.map { $0.label(currency: currency) + " · " + Self.range($0) } ?? "Offer",
+                                isPresented: Binding(get: { chosenOffer != nil }, set: { if !$0 { chosenOffer = nil } }), titleVisibility: .visible) {
+                if let offer = chosenOffer {
+                    // A change that would touch a paid cycle is refused by the repository, with a message.
+                    Button("Edit") { onEditOffer(offer) }
+                    Button("Remove", role: .destructive) { onRemoveOffer(offer) }
+                    Button("Cancel", role: .cancel) {}
                 }
             }
         }
@@ -62,24 +74,6 @@ struct PlanTimelineSection: View {
             ForEach(group.rows) { line in
                 cycleLine(line)
             }
-            ForEach(group.offers) { offer in
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(offer.label(currency: currency)).font(.footnote.weight(.semibold)).foregroundStyle(theme.base.text)
-                        Text(Self.range(offer)).font(.caption).foregroundStyle(theme.base.textSecondary)
-                        if let note = offer.note {
-                            Text(note).font(.caption).foregroundStyle(theme.base.textSecondary)
-                        }
-                    }
-                    Spacer()
-                    if !group.isLocked {
-                        HStack(spacing: ManiSpacing.sm) {
-                            ManiChip("Edit") { onEditOffer(offer) }
-                            ManiChip("Remove") { onRemoveOffer(offer) }
-                        }
-                    }
-                }
-            }
             if let note = row.note {
                 Text(note).font(.footnote).foregroundStyle(theme.base.textSecondary)
             }
@@ -92,7 +86,6 @@ struct PlanTimelineSection: View {
                     ManiChip(row.isPaused ? "Resume" : (row.hasPlan ? "Change plan" : "Set plan")) { onSetPlan(open) }
                     if !row.isPaused {
                         ManiChip("Pause") { onPause(open) }
-                        ManiChip(group.offers.isEmpty ? "Add offer" : "Add another offer") { onAddOffer(open) }
                     }
                 }
             } else {
@@ -104,6 +97,7 @@ struct PlanTimelineSection: View {
     }
 
     /// One cycle inside a card: its dates, price after offers, and whether it is paid.
+    @ViewBuilder
     private func cycleLine(_ line: PlanTimelineRow) -> some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
@@ -116,6 +110,24 @@ struct PlanTimelineSection: View {
                     Text(formatted(line.gross)).font(.caption).strikethrough().foregroundStyle(theme.base.textSecondary)
                 }
                 Text(formatted(line.charged)).font(.subheadline.weight(.semibold)).foregroundStyle(theme.base.text)
+            }
+        }
+        if !line.isPaused {
+            offerTags(line)
+        }
+    }
+
+    /// The offers on this cycle as tags (tap to edit or remove), and a "+ Offer" that starts a new one on just this cycle.
+    /// Offers can run over several cycles, so the tag shows its range; changing it changes every cycle it covers.
+    private func offerTags(_ line: PlanTimelineRow) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: ManiSpacing.sm) {
+                ForEach(line.offers) { offer in
+                    ManiChip(offer.label(currency: currency) + " · " + Self.range(offer)) { chosenOffer = offer }
+                }
+                if !line.isLocked {
+                    ManiChip("+ Offer") { onAddOffer(line) }
+                }
             }
         }
     }

@@ -102,7 +102,7 @@ public final class PaymentsViewModel {
     /// Returns true when the discount was changed.
     func updateDiscount(id: String, _ details: NewDiscount) async -> Bool {
         do {
-            try await repository.updateDiscount(id: id, details)
+            _ = try await repository.updateDiscount(id: id, details)
             await load()
             return true
         } catch PaymentError.invalidDiscount {
