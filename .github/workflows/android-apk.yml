@@ -82,14 +82,17 @@ jobs:
           brew install skiptools/skip/skip
           skip android sdk install
 
-      # Gym has its own Firebase project (not Apoorva's). Skipped until the secret exists;
-      # once Firebase is wired in, an APK without google-services.json crashes at launch.
+      # Gym has its own Firebase projects (not Apoorva's). Both use the package com.gymmaintenance.app:
+      # v* tag builds use the production project, every other build (main pre-releases, PRs) the debug project.
+      # Secrets: GOOGLE_SERVICE_JSON_PROD_B64 and GOOGLE_SERVICE_JSON_DEBUG_B64 (base64 of each google-services.json).
       - name: Write Android Firebase config
         env:
-          GOOGLE_SERVICE_JSON_B64: ${{ secrets.GOOGLE_SERVICE_JSON_B64 }}
+          IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
+          GOOGLE_SERVICE_JSON_B64: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.GOOGLE_SERVICE_JSON_PROD_B64 || secrets.GOOGLE_SERVICE_JSON_DEBUG_B64 }}
         run: |
           if [ -z "$GOOGLE_SERVICE_JSON_B64" ]; then
-            echo "::warning::GOOGLE_SERVICE_JSON_B64 not set; building without google-services.json"
+            [ "$IS_TAG" = "true" ] && { echo "::error::GOOGLE_SERVICE_JSON_PROD_B64 not set; refusing to ship a tag build without the production Firebase config"; exit 1; }
+            echo "::warning::GOOGLE_SERVICE_JSON_DEBUG_B64 not set; building without google-services.json"
             exit 0
           fi
           echo "$GOOGLE_SERVICE_JSON_B64" | base64 --decode > app/Android/app/google-services.json
