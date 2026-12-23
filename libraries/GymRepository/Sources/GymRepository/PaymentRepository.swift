@@ -63,7 +63,17 @@ public struct NewPayment: Sendable {
 public struct MemberDueRow: Identifiable, Hashable, Sendable {
     public var member: Member
     public var dues: MemberDues
+    /// When the next cycle starts (UTC) and how many months it covers, so the list can say "every month on the 1st".
+    public var nextCycleStart: Double?
+    public var cycleMonths: Int?
     public var id: String { member.id }
+
+    public init(member: Member, dues: MemberDues, nextCycleStart: Double? = nil, cycleMonths: Int? = nil) {
+        self.member = member
+        self.dues = dues
+        self.nextCycleStart = nextCycleStart
+        self.cycleMonths = cycleMonths
+    }
 }
 
 public protocol PaymentRepositoryProtocol: Sendable {
@@ -407,17 +417,21 @@ public final class PaymentRepository: PaymentRepositoryProtocol {
         let adjustments = try await adjustmentStorage.getAdjustments(gymId: gymId)
         let payments = try await storage.getPayments(gymId: gymId)
         let now = Date().timeIntervalSince1970
-        let rows = members.map { member in
-            MemberDueRow(
+        let rows = members.map { member -> MemberDueRow in
+            let own = history.filter { $0.memberId == member.id }
+            let next = DuesCalculator.nextCycle(member: member, history: own, now: now)
+            return MemberDueRow(
                 member: member,
                 dues: DuesCalculator.dues(
                     member: member,
-                    history: history.filter { $0.memberId == member.id },
+                    history: own,
                     discounts: discounts.filter { $0.memberId == member.id },
                     adjustments: adjustments.filter { $0.memberId == member.id },
                     payments: payments.filter { $0.memberId == member.id },
                     now: now
-                )
+                ),
+                nextCycleStart: next?.start,
+                cycleMonths: next?.months
             )
         }
         return rows.sorted { $0.dues.balance > $1.dues.balance }

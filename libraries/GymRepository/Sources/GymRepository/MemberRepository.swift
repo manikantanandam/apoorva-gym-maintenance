@@ -13,6 +13,8 @@ public enum MemberError: Error, Equatable, Sendable {
     case billPaid
     /// The chosen plan doesn't exist or was deleted.
     case planNotFound
+    /// A custom period must end after the last day of the month it starts in, and have an amount.
+    case invalidCustomPeriod
 }
 
 /// How far a plan pick reaches.
@@ -30,11 +32,17 @@ public struct PlanPick: Equatable, Sendable {
     public var month: String
     public var planId: String?
     public var scope: PlanScope
+    /// Set for a custom period: its last day and what it charges. `planId` is nil and `scope` is ignored; the plan in
+    /// force before comes back on the cycle after the period, which starts the day after `customEnd`.
+    public var customEnd: Double?
+    public var customAmount: Int?
 
-    public init(month: String, planId: String?, scope: PlanScope) {
+    public init(month: String, planId: String?, scope: PlanScope, customEnd: Double? = nil, customAmount: Int? = nil) {
         self.month = month
         self.planId = planId
         self.scope = scope
+        self.customEnd = customEnd
+        self.customAmount = customAmount
     }
 }
 
@@ -164,7 +172,8 @@ public final class MemberRepository: MemberRepositoryProtocol {
             planId: cleaned.planId
         )
         try await storage.saveMember(member)
-        try await recordPlan(of: member)
+        // A member added without a plan or fees has no plan entry, so the timeline shows "No plan set" until one is chosen.
+        if member.planId != nil || member.fee.total > 0 { try await recordPlan(of: member) }
         return member
     }
 
@@ -282,11 +291,23 @@ public final class MemberRepository: MemberRepositoryProtocol {
             }
             let choices = DuesCalculator.cycleChoices(member: member, history: working, adjustments: adjustments, now: now)
             guard let choice = choices.first(where: { $0.startMonth == pick.month }) else { throw MemberError.invalidEffectiveMonth }
+            var customSpan: Int?
+            var customEnd: Double?
+            var customFee: MemberFee?
+            if let day = pick.customEnd {
+                let end = DuesCalculator.customEnd(day: day, joinedOn: member.joinedOn)
+                let months = DuesCalculator.customMonths(startMonth: pick.month, end: end)
+                guard months > 0, end > choice.startDate, let amount = pick.customAmount, amount >= 0 else { throw MemberError.invalidCustomPeriod }
+                customSpan = months
+                customEnd = end
+                // The amount is split across cardio, strength and personal like the plan it replaces.
+                customFee = DuesCalculator.split(amount, like: choice.fee)
+            }
             if paymentStorage != nil, discountStorage != nil {
                 // The plan's whole length must clear every paid cycle, not only the first one. A pause is one month at a time.
                 let open = DuesCalculator.startChoices(
                     member: member, history: working, discounts: discounts, adjustments: adjustments, payments: payments,
-                    cycleMonths: plan?.billingCycle.months ?? 1, now: now
+                    cycleMonths: customSpan ?? plan?.billingCycle.months ?? 1, now: now
                 ).map { $0.startMonth }
                 guard open.contains(pick.month) else { throw MemberError.billPaid }
             }
@@ -303,6 +324,22 @@ public final class MemberRepository: MemberRepositoryProtocol {
                     planId: plan?.id, planName: plan?.name, billingCycle: plan?.billingCycle ?? .monthly, fee: plan?.fee ?? MemberFee(),
                     createdAt: now + tick, reason: note, changedBy: changedBy, isPaused: plan == nil
                 )
+            }
+            if let customEnd, let customSpan, let fee = customFee {
+                tick += 0.001
+                let period = MemberPlanHistory(
+                    id: UUID().uuidString, gymId: gymId, memberId: member.id, month: pick.month, billingCycle: .monthly, fee: fee,
+                    createdAt: now + tick, reason: note, changedBy: changedBy, customEnd: customEnd
+                )
+                var added = [period]
+                let resumeMonth = Self.monthKey(Self.monthNumber(pick.month) + customSpan)
+                if let before = MemberPlanHistory.entry(for: pick.month, in: working), !working.contains(where: { $0.month == resumeMonth }) {
+                    added.append(entry(at: resumeMonth, copying: before))
+                }
+                picked.append(period)
+                entries += added
+                working += added
+                continue
             }
             var added = [entry(at: pick.month)]
             switch pick.scope {

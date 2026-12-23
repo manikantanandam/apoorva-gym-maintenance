@@ -8,7 +8,7 @@ let package = Package(
     dependencies: [
         .package(path: "../GymModels"),
         .package(url: "https://github.com/manikantanandam/ManiLogger.git", exact: "1.2.1"),
-        .package(url: "https://source.skip.tools/skip-firebase.git", "0.21.0"..<"2.0.0"),
+        .package(url: "https://source.skip.tools/skip-firebase.git", "0.21.0"..<"0.22.0"),
         // iOS only: native Google account sheet. Android keeps Firebase's own Google flow.
         .package(url: "https://github.com/google/GoogleSignIn-iOS.git", "8.0.0"..<"10.0.0"),
     ],

@@ -59,12 +59,24 @@ public struct PendingCycle: Identifiable, Hashable, Sendable {
     public var months: Int
     public var charged: Int
     public var paid: Int
+    /// Plan in force for this cycle and how often it bills, shown as a subtitle when recording a payment.
+    public var planName: String?
+    public var billingCycle: BillingCycle?
+    /// The cycle's real first and last day (UTC), which follow the billing day. Nil when not known, then the labels
+    /// fall back to whole months.
+    public var startDate: Double?
+    public var endDate: Double?
 
-    public init(startMonth: String, months: Int, charged: Int, paid: Int) {
+    public init(startMonth: String, months: Int, charged: Int, paid: Int, planName: String? = nil, billingCycle: BillingCycle? = nil,
+                startDate: Double? = nil, endDate: Double? = nil) {
         self.startMonth = startMonth
         self.months = months
         self.charged = charged
         self.paid = paid
+        self.planName = planName
+        self.billingCycle = billingCycle
+        self.startDate = startDate
+        self.endDate = endDate
     }
 
     public var id: String { startMonth }
@@ -189,18 +201,19 @@ public enum DuesCalculator {
         var index = monthIndex(MemberPlanHistory.monthKey(for: member.joinedOn))
         var result: [Cycle] = []
         while index <= last {
-            if startDate(index, joinedOn: member.joinedOn) > now { break }
+            if startDate(index, member: member, history: history) > now { break }
             let key = monthKey(index)
             let (cycle, planFee) = terms(for: key, member: member, history: history)
             let adjustment = adjustments.first { !$0.isDeleted && $0.month == key }
             let gross = adjustment?.fee ?? planFee
             // Discounts that cover the month the cycle starts come off together, never below zero. The cut is shared
             // across the services in proportion to their fees, so the service report stays consistent.
-            let lastKey = monthKey(index + cycle.months - 1)
+            let months = span(of: key, cycle: cycle, history: history)
+            let lastKey = monthKey(index + months - 1)
             let net = MemberDiscount.net(of: gross, discounts: discounts, firstMonth: key, lastMonth: lastKey)
             let off = gross.total - net.total
-            result.append(Cycle(start: index, months: cycle.months, amount: net.total, fee: net, discount: off, adjusted: adjustment != nil, planFee: planFee))
-            index += cycle.months
+            result.append(Cycle(start: index, months: months, amount: net.total, fee: net, discount: off, adjusted: adjustment != nil, planFee: planFee))
+            index += months
         }
         return result
     }
@@ -216,12 +229,13 @@ public enum DuesCalculator {
     public static func cycleChoices(member: Member, history: [MemberPlanHistory], adjustments: [MemberBillAdjustment], discounts: [MemberDiscount] = [], payments: [Payment] = [], now: Double) -> [CycleChoice] {
         let begun = cycles(member: member, history: history, adjustments: adjustments, now: now)
         let paidStarts = Set(settle(member: member, history: history, discounts: discounts, adjustments: adjustments, payments: payments, now: now).filter { $0.paid > 0 }.map { $0.cycle.start })
-        var choices = begun.map { CycleChoice(startMonth: monthKey($0.start), lastMonth: monthKey($0.start + $0.months - 1), months: $0.months, fee: $0.fee, startDate: startDate($0.start, joinedOn: member.joinedOn), isPaid: paidStarts.contains($0.start)) }
+        var choices = begun.map { CycleChoice(startMonth: monthKey($0.start), lastMonth: monthKey($0.start + $0.months - 1), months: $0.months, fee: $0.fee, startDate: startDate($0.start, member: member, history: history), isPaid: paidStarts.contains($0.start)) }
         let next = (begun.last.map { $0.start + $0.months }) ?? monthIndex(MemberPlanHistory.monthKey(for: member.joinedOn))
         let key = monthKey(next)
         let (cycle, planFee) = terms(for: key, member: member, history: history)
         let fee = adjustments.first { !$0.isDeleted && $0.month == key }?.fee ?? planFee
-        choices.append(CycleChoice(startMonth: key, lastMonth: monthKey(next + cycle.months - 1), months: cycle.months, fee: fee, startDate: startDate(next, joinedOn: member.joinedOn)))
+        let nextMonths = span(of: key, cycle: cycle, history: history)
+        choices.append(CycleChoice(startMonth: key, lastMonth: monthKey(next + nextMonths - 1), months: nextMonths, fee: fee, startDate: startDate(next, member: member, history: history)))
         return choices
     }
 
@@ -269,22 +283,23 @@ public enum DuesCalculator {
                 offers: offers(covering: key, lastKey: monthKey(item.cycle.start + item.cycle.months - 1), among: discounts),
                 paid: item.paid,
                 isUpcoming: false,
-                startDate: startDate(item.cycle.start, joinedOn: member.joinedOn),
-                endDate: startDate(item.cycle.start + item.cycle.months, joinedOn: member.joinedOn) - 86_400
+                startDate: startDate(item.cycle.start, member: member, history: history),
+                endDate: startDate(item.cycle.start + item.cycle.months, member: member, history: history) - 86_400
             )
         }
         let next = (rows.last.map { monthIndex($0.startMonth) + $0.months }) ?? monthIndex(MemberPlanHistory.monthKey(for: member.joinedOn))
         let key = monthKey(next)
         let (cycle, planFee) = terms(for: key, member: member, history: history)
         let gross = adjustments.first { !$0.isDeleted && $0.month == key }?.fee ?? planFee
-        let lastKey = monthKey(next + cycle.months - 1)
+        let nextMonths = span(of: key, cycle: cycle, history: history)
+        let lastKey = monthKey(next + nextMonths - 1)
         let net = MemberDiscount.net(of: gross, discounts: discounts, firstMonth: key, lastMonth: lastKey)
         let entry = MemberPlanHistory.entry(for: key, in: history)
-        rows.append(PlanTimelineRow(startMonth: key, lastMonth: lastKey, months: cycle.months, planId: entry?.planId, planName: entry?.title,
+        rows.append(PlanTimelineRow(startMonth: key, lastMonth: lastKey, months: nextMonths, planId: entry?.planId, planName: entry?.title,
                                     hasPlan: entry != nil, isPaused: entry?.isPaused ?? false, note: entry.flatMap(changeNote), billingCycle: cycle, gross: gross.total, discount: gross.total - net.total,
                                     offers: offers(covering: key, lastKey: lastKey, among: discounts), paid: 0, isUpcoming: true,
-                                    startDate: startDate(next, joinedOn: member.joinedOn),
-                                    endDate: startDate(next + cycle.months, joinedOn: member.joinedOn) - 86_400))
+                                    startDate: startDate(next, member: member, history: history),
+                                    endDate: startDate(next + nextMonths, member: member, history: history) - 86_400))
         return rows
     }
 
@@ -362,6 +377,16 @@ public enum DuesCalculator {
         }
     }
 
+    /// `amount` spread over the services in the proportion of `fee` (all on cardio when `fee` is empty). Unlike `share`,
+    /// `amount` may be more than the fee; the rounding leftover goes to the largest service.
+    public static func split(_ amount: Int, like fee: MemberFee) -> MemberFee {
+        guard fee.total > 0 else { return MemberFee(cardio: amount) }
+        var parts = [fee.cardio, fee.strength, fee.personal].map { $0 * amount / fee.total }
+        let big = parts.indices.max { [fee.cardio, fee.strength, fee.personal][$0] < [fee.cardio, fee.strength, fee.personal][$1] } ?? 0
+        parts[big] += amount - parts.reduce(0, +)
+        return MemberFee(cardio: parts[0], strength: parts[1], personal: parts[2])
+    }
+
     static func share(of paid: Int, fee: MemberFee) -> MemberFee {
         guard fee.total > 0, paid > 0 else { return MemberFee() }
         let amounts = [fee.cardio, fee.strength, fee.personal]
@@ -387,7 +412,14 @@ public enum DuesCalculator {
     public static func pending(member: Member, history: [MemberPlanHistory], discounts: [MemberDiscount] = [], adjustments: [MemberBillAdjustment] = [], payments: [Payment], now: Double) -> [PendingCycle] {
         settle(member: member, history: history, discounts: discounts, adjustments: adjustments, payments: payments, now: now)
             .filter { $0.paid < $0.cycle.amount }
-            .map { PendingCycle(startMonth: monthKey($0.cycle.start), months: $0.cycle.months, charged: $0.cycle.amount, paid: $0.paid) }
+            .map { item in
+                let key = monthKey(item.cycle.start)
+                return PendingCycle(startMonth: key, months: item.cycle.months, charged: item.cycle.amount, paid: item.paid,
+                                    planName: MemberPlanHistory.entry(for: key, in: history)?.title,
+                                    billingCycle: terms(for: key, member: member, history: history).0,
+                                    startDate: startDate(item.cycle.start, member: member, history: history),
+                                    endDate: startDate(item.cycle.start + item.cycle.months, member: member, history: history) - 86_400)
+            }
     }
 
     /// The 12 months of `year`, each with whether it is paid. Payments are applied to the oldest charge first, so an
@@ -413,6 +445,54 @@ public enum DuesCalculator {
 
     /// The billing terms for `month`: the history entry in force, else the earliest entry (months before it were
     /// recorded later), else what the member has now.
+    /// Months a cycle starting in `key` covers: the plan's length, or for a custom period the months up to the one
+    /// the next cycle starts in.
+    private static func span(of key: String, cycle: BillingCycle, history: [MemberPlanHistory]) -> Int {
+        guard let entry = MemberPlanHistory.entry(for: key, in: history), entry.month == key, let end = entry.customEnd else { return cycle.months }
+        return max(1, monthIndex(MemberPlanHistory.monthKey(for: end + 86_400)) - monthIndex(key))
+    }
+
+    /// When the next cycle starts and how many months it covers, for showing "every month on the 1st". Nil only
+    /// if the member's cycles can't be laid out.
+    public static func nextCycle(member: Member, history: [MemberPlanHistory], now: Double) -> (start: Double, months: Int)? {
+        let begun = cycles(member: member, history: history, now: now)
+        let next = (begun.last.map { $0.start + $0.months }) ?? monthIndex(MemberPlanHistory.monthKey(for: member.joinedOn))
+        let key = monthKey(next)
+        let (cycle, _) = terms(for: key, member: member, history: history)
+        return (startDate(next, member: member, history: history), span(of: key, cycle: cycle, history: history))
+    }
+
+    /// A custom period's last day, set to the member's joining time of day (UTC) like every other cycle boundary.
+    public static func customEnd(day: Double, joinedOn: Double) -> Double {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
+        let time = calendar.dateComponents([.hour, .minute, .second], from: Date(timeIntervalSince1970: joinedOn))
+        var date = calendar.dateComponents([.year, .month, .day], from: Date(timeIntervalSince1970: day))
+        date.hour = time.hour
+        date.minute = time.minute
+        date.second = time.second
+        return calendar.date(from: date)?.timeIntervalSince1970 ?? day
+    }
+
+    /// Months a custom period starting in `startMonth` and ending on `end` takes, or 0 when the next cycle would start in the
+    /// same month (the period must reach the end of its first month at least).
+    public static func customMonths(startMonth: String, end: Double) -> Int {
+        max(0, monthIndex(MemberPlanHistory.monthKey(for: end + 86_400)) - monthIndex(startMonth))
+    }
+
+    /// When the cycle starting in month `index` begins: counted from the joining day, or from the day after the latest
+    /// custom period that began before it (that is how a custom period moves the billing day).
+    private static func startDate(_ index: Int, member: Member, history: [MemberPlanHistory]) -> Double {
+        var latest: MemberPlanHistory?
+        for entry in history where entry.customEnd != nil && monthIndex(entry.month) < index {
+            if let current = latest, (current.month, current.createdAt) >= (entry.month, entry.createdAt) { continue }
+            // An entry replaced by a newer one in the same month no longer counts.
+            if MemberPlanHistory.entry(for: entry.month, in: history)?.id != entry.id { continue }
+            latest = entry
+        }
+        return startDate(index, joinedOn: (latest?.customEnd).map { $0 + 86_400 } ?? member.joinedOn)
+    }
+
     private static func terms(for month: String, member: Member, history: [MemberPlanHistory]) -> (BillingCycle, MemberFee) {
         if let entry = MemberPlanHistory.entry(for: month, in: history) ?? history.min(by: { $0.month < $1.month }) {
             // A pause bills nothing, one month at a time, so a plan picked later can start in any month.

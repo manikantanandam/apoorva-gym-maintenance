@@ -22,6 +22,10 @@ public struct MemberPlanHistory: Identifiable, Codable, Hashable, Sendable {
     public var changedBy: String?
     /// True when the member is paused from `month`: no plan, no charge, until their next entry. Fees are zero then.
     public var isPaused: Bool
+    /// Last day of a custom period (UTC, at the member's joining time of day), or nil for a normal entry. A custom period is
+    /// a one-off cycle of any length that starts the day after the previous cycle ends; the next cycle starts the day after
+    /// `customEnd`, so it moves the member's billing day. `fee` holds what the period charges.
+    public var customEnd: Double?
 
     public init(
         id: String? = nil,
@@ -35,7 +39,8 @@ public struct MemberPlanHistory: Identifiable, Codable, Hashable, Sendable {
         createdAt: Double = Date().timeIntervalSince1970,
         reason: String? = nil,
         changedBy: String? = nil,
-        isPaused: Bool = false
+        isPaused: Bool = false,
+        customEnd: Double? = nil
     ) {
         // The joining entry is keyed by month. A plan change passes its own id so earlier entries are kept.
         self.id = id ?? "\(memberId)_\(month)"
@@ -50,6 +55,7 @@ public struct MemberPlanHistory: Identifiable, Codable, Hashable, Sendable {
         self.reason = reason
         self.changedBy = changedBy
         self.isPaused = isPaused
+        self.customEnd = customEnd
     }
 
     /// Entries saved before pausing existed have no `isPaused`; they decode as not paused.
@@ -67,7 +73,8 @@ public struct MemberPlanHistory: Identifiable, Codable, Hashable, Sendable {
             createdAt: try values.decode(Double.self, forKey: .createdAt),
             reason: try values.decodeIfPresent(String.self, forKey: .reason),
             changedBy: try values.decodeIfPresent(String.self, forKey: .changedBy),
-            isPaused: try values.decodeIfPresent(Bool.self, forKey: .isPaused) ?? false
+            isPaused: try values.decodeIfPresent(Bool.self, forKey: .isPaused) ?? false,
+            customEnd: try values.decodeIfPresent(Double.self, forKey: .customEnd)
         )
     }
 

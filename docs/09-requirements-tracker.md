@@ -27,6 +27,8 @@ Last updated 2026-12-22. The project rule is that builds only run when asked, so
 | T-17 | Plan sheet is cycle-first: one panel per changeable cycle (oldest first) with a plan/pause menu, draft picks, changed badge, summary, discount warning, reason chips, confirm before bulk save | Unverified | [members-plans-billing](decisions/members-plans-billing.md) |
 | T-13 | Paused cycles: a deliberate "no plan" history entry, charges 0, resume needs an explicit plan pick; "Pause" on each card | Unverified | [members-plans-billing](decisions/members-plans-billing.md) |
 | T-14 | Remove plan changes from Edit member (details only); relabel top card "Current plan (from <cycle>)" | Unverified | [members-plans-billing](decisions/members-plans-billing.md) |
+| T-18 | Custom plan in the plan sheet: a one-off, member-only plan with a free-form end date and an amount (prorated by default, or fixed, 0 allowed). It fills the gap so later cycles chain from its end and the billing day moves (e.g. 16th to 1st) | Unverified | [members-plans-billing](decisions/members-plans-billing.md) |
+| T-19 | Add member has no Plan and fees section (like Edit member): a new member starts with "No plan set" and the plan is chosen on the plan timeline | Unverified | [members-plans-billing](decisions/members-plans-billing.md) |
 | T-9 | Firestore rules for the synced collections, deployed to debug and prod | Done | [sync](decisions/sync.md) |
 
 ## Open
