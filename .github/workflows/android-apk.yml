@@ -1,6 +1,6 @@
 name: Android APK
 
-# Every push to main builds a release APK (debug-signed) with Skip and
+# Every push to main builds a release APK (signed with the release keystore) with Skip and
 # publishes it as a rolling GitHub pre-release tagged android-<sha7>.
 on:
   push:
@@ -113,18 +113,19 @@ jobs:
             -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
 
-      # Tag builds sign with a real keystore so the APK can be shipped directly (sideload/WhatsApp/website).
+      # Pushes (main and tags) sign with a real keystore so the APK can be shipped directly (sideload/WhatsApp/website)
+      # and Firebase accepts its SHA-1; pull requests are never published and keep the throwaway debug key.
       # Secrets: ANDROID_KEYSTORE_B64 (base64 of the .jks), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD.
       # Build.gradle reads app/Android/app/keystore.properties and otherwise falls back to the debug key.
       - name: Write release keystore
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push'
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          [ -n "$KEYSTORE_B64" ] || { echo "::error::ANDROID_KEYSTORE_B64 not set; refusing to ship a debug-signed tag build"; exit 1; }
+          [ -n "$KEYSTORE_B64" ] || { echo "::error::ANDROID_KEYSTORE_B64 not set; refusing to publish a debug-signed build"; exit 1; }
           echo "$KEYSTORE_B64" | base64 --decode > app/Android/app/release.jks
           {
             echo "storeFile=release.jks"
