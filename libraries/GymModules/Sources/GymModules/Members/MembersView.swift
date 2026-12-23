@@ -113,7 +113,7 @@ public struct MembersView: View {
             }
             .padding(ManiSpacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
+            .tappableRow()
         }
         .buttonStyle(.plain)
     }
