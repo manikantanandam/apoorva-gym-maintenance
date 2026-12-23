@@ -46,11 +46,11 @@ struct SignedInView: View {
             home(setup)
                 .tabItem { Label("Home", systemImage: "house") }
             membersTab(setup)
-                .tabItem { Label("Members", systemImage: "person.2") }
+                .tabItem { Label("Members", systemImage: TabIcon.members) }
             dues(setup)
-                .tabItem { Label("Dues", systemImage: "indianrupeesign.circle") }
+                .tabItem { Label("Dues", systemImage: TabIcon.dues) }
             reports(setup)
-                .tabItem { Label("Reports", systemImage: "chart.bar") }
+                .tabItem { Label("Reports", systemImage: TabIcon.reports) }
             ProfileView(account: account, onSignOut: { container.sessionViewModel.signOut() },
                         gymSetup: setup,
                         themeStore: container.themeStore,
@@ -59,10 +59,21 @@ struct SignedInView: View {
                         makeDeveloperViewModel: { container.makeDeveloperSettingsViewModel() })
                 .tabItem { Label("Profile", systemImage: "person.crop.circle") }
         }
+        .id(stateKey(setup))
         .task(id: account.uid) { await setup.load(for: account) }
         .task(id: "\(account.uid) \(syncTrigger(setup))") { container.identify(uid: account.uid, gymId: gymId(setup)) }
         // Once the gym is known, and again each time the app comes back to the foreground.
         .task(id: syncTrigger(setup)) { await syncNow(setup) }
+    }
+
+    /// Skip's TabView keeps the content it first composed, so a new key rebuilds the tabs once the gym is known.
+    private func stateKey(_ setup: GymSetupViewModel) -> String {
+        switch setup.state {
+        case .loading: "loading"
+        case .needsGym: "needsGym"
+        case .failed: "failed"
+        case .ready(let gymIds): "ready \(gymIds.joined(separator: ","))"
+        }
     }
 
     private func gymId(_ setup: GymSetupViewModel) -> String? {
@@ -141,4 +152,17 @@ struct SignedInView: View {
             HomeView(members: container.membersViewModel(gymId: gymIds[0], currency: setup.currency, gymName: setup.gym?.name ?? ""))
         }
     }
+}
+
+/// Skip's Android icon set has no `person.2`, `indianrupeesign.circle` or `chart.bar`; they render as warning triangles.
+private enum TabIcon {
+    #if os(Android)
+    static let members = "person.fill"
+    static let dues = "calendar"
+    static let reports = "chart.bar.xaxis"
+    #else
+    static let members = "person.2"
+    static let dues = "indianrupeesign.circle"
+    static let reports = "chart.bar"
+    #endif
 }

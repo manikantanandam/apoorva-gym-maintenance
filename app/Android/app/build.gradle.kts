@@ -29,7 +29,10 @@ kotlin {
 
 android {
     namespace = group as String
-    compileSdk = libs.versions.android.sdk.compile.get().toInt()
+    // The Skip Fuse module requires API 37.1, which the integer catalog value (37) can't express.
+    compileSdk {
+        version = release(libs.versions.android.sdk.compile.get().toInt()) { minorApiLevel = 1 }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.toVersion(libs.versions.jvm.get())
         targetCompatibility = JavaVersion.toVersion(libs.versions.jvm.get())
