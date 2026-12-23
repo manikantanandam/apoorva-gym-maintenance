@@ -98,37 +98,7 @@ struct RecordPaymentView: View {
         if pending.isEmpty {
             Text("Nothing is pending. This will be saved as an advance.").foregroundStyle(theme.base.textSecondary)
         }
-        ForEach(pending) { cycle in
-            let isOn = selected.contains(cycle.startMonth)
-            Button { toggle(cycle) } label: {
-                HStack(alignment: .center, spacing: ManiSpacing.md) {
-                    Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
-                        .font(.title2)
-                        .foregroundStyle(isOn ? theme.accent.accent : theme.base.textSecondary)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(DueReminder.fullLabel(cycle)).font(.subheadline).fontWeight(.semibold)
-                        if let detail = cycleDetail(cycle) {
-                            Text(detail).font(.caption).foregroundStyle(theme.base.textSecondary)
-                        }
-                    }
-                    Spacer(minLength: ManiSpacing.sm)
-                    VStack(alignment: .trailing, spacing: 4) {
-                        Text(viewModel.formatted(cycle.balance)).font(.title3.weight(.bold))
-                        if cycle.paid > 0 {
-                            ManiStatusBadge("Part paid · of \(viewModel.formatted(cycle.charged))", kind: .warning)
-                        }
-                    }
-                }
-                .foregroundStyle(theme.base.text)
-                .padding(ManiSpacing.md)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(theme.base.background.opacity(0.6))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(isOn ? theme.accent.accent : Color.clear, lineWidth: 1.5))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
+        ForEach(pending) { cycle in monthRow(cycle) }
         if !selectedCycles.isEmpty {
             HStack {
                 Text("\(selectedCycles.count) \(selectedCycles.count == 1 ? "cycle" : "cycles") selected")
@@ -138,6 +108,40 @@ struct RecordPaymentView: View {
                     .font(.footnote.weight(.semibold)).foregroundStyle(theme.base.text)
             }
         }
+    }
+
+    private func monthRow(_ cycle: PendingCycle) -> some View {
+        let isOn = selected.contains(cycle.startMonth)
+        return Button { toggle(cycle) } label: {
+            HStack(alignment: .center, spacing: ManiSpacing.md) {
+                Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+                    .font(.title2)
+                    .foregroundStyle(isOn ? theme.accent.accent : theme.base.textSecondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(DueReminder.fullLabel(cycle)).font(.subheadline).fontWeight(.semibold)
+                    if let detail = cycleDetail(cycle) {
+                        Text(detail).font(.caption).foregroundStyle(theme.base.textSecondary)
+                    }
+                }
+                Spacer(minLength: ManiSpacing.sm)
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text(viewModel.formatted(cycle.balance)).font(.title3.weight(.bold))
+                    if cycle.paid > 0 {
+                        ManiStatusBadge("Part paid · of \(viewModel.formatted(cycle.charged))", kind: .warning)
+                    }
+                }
+            }
+            .foregroundStyle(theme.base.text)
+            .padding(ManiSpacing.md)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(theme.base.background.opacity(0.6))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(isOn ? theme.accent.accent : Color.clear, lineWidth: 1.5))
+            #if !os(Android)
+            .contentShape(Rectangle())
+            #endif
+        }
+        .buttonStyle(.plain)
     }
 
     /// "Quarterly · Quarterly 2026" repeats itself, so the billing cycle is dropped when the plan name already says it.

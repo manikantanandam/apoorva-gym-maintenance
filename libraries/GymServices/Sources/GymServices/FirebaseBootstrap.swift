@@ -31,17 +31,10 @@ public enum FirebaseBootstrap {
         // Android: the google-services Gradle plugin initialises Firebase itself when google-services.json exists.
     }
 
-    /// The bundle ID is the source of truth: the debug app (`.debug` suffix) only ever talks to the debug project and
-    /// the release app only to production, so a stale saved choice can't point one build at the other's data.
+    /// Debug and release share one bundle ID, so the environment comes from the build (debug builds can switch in
+    /// Developer settings) and both plists must be registered for that same bundle ID.
     private static func resolvedEnvironment() -> FirebaseEnvironment {
-        let selected = FirebaseEnvironment.selected
-        guard let bundleID = Bundle.main.bundleIdentifier else { return selected }
-        let matching: FirebaseEnvironment = bundleID.hasSuffix(".debug") ? .debug : .production
-        if matching != selected {
-            logger.warning("Saved environment \(selected.title) doesn't match bundle \(bundleID); using \(matching.title).")
-            FirebaseEnvironment.select(matching)
-        }
-        return matching
+        FirebaseEnvironment.selected
     }
 
     private static func plistName(for environment: FirebaseEnvironment) -> String {
