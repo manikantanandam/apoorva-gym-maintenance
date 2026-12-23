@@ -113,9 +113,7 @@ public struct MembersView: View {
             }
             .padding(ManiSpacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
-            #if !os(Android)
-            .contentShape(Rectangle())
-            #endif
+            .tappableRow()
         }
         .buttonStyle(.plain)
     }

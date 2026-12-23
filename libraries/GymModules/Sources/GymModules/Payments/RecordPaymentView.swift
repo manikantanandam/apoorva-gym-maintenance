@@ -137,9 +137,7 @@ struct RecordPaymentView: View {
             .background(theme.base.background.opacity(0.6))
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(isOn ? theme.accent.accent : Color.clear, lineWidth: 1.5))
-            #if !os(Android)
-            .contentShape(Rectangle())
-            #endif
+            .tappableRow()
         }
         .buttonStyle(.plain)
     }

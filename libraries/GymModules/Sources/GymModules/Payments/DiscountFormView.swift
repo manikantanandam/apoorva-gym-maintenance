@@ -172,9 +172,7 @@ struct DiscountFormView: View {
                         Spacer()
                         if !on { Text("Full price").font(.footnote).foregroundStyle(theme.base.textSecondary) }
                     }
-                    #if !os(Android)
-                    .contentShape(Rectangle())
-                    #endif
+                    .tappableRow()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(PlanTimelineSection.dateRange(row)), \(on ? "discounted" : "full price")")
