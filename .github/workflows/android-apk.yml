@@ -31,7 +31,8 @@ permissions:
 jobs:
   build-apk:
     name: Build APK
-    runs-on: macos-15
+    runs-on: macos-26
+    timeout-minutes: 45
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
